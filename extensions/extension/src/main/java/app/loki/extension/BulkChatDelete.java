@@ -115,7 +115,7 @@ public final class BulkChatDelete {
                 ));
             }
         } catch (Throwable t) {
-            LokiLog.error("BulkChatDelete observeSidebarItem", t);
+            logError("BulkChatDelete observeSidebarItem", t);
         }
     }
 
@@ -151,7 +151,7 @@ public final class BulkChatDelete {
             add.invoke(null, builder, label, click, false, false, false, false, false,
                     menuIcon(loader), 0, null, 1788);
         } catch (Throwable t) {
-            LokiLog.error("BulkChatDelete menu", t);
+            logError("BulkChatDelete menu", t);
         }
     }
 
@@ -162,7 +162,7 @@ public final class BulkChatDelete {
             dismiss.setAccessible(true);
             dismiss.invoke(guu, false);
         } catch (Throwable t) {
-            LokiLog.error("BulkChatDelete dismiss", t);
+            logError("BulkChatDelete dismiss", t);
         }
     }
 
@@ -533,7 +533,7 @@ public final class BulkChatDelete {
             }
             return !isStillInSidebarState(vm, item.id);
         } catch (Throwable t) {
-            LokiLog.error("BulkChatDelete invokeNativeOperation", t);
+            logError("BulkChatDelete invokeNativeOperation", t);
             return false;
         }
     }
@@ -567,7 +567,7 @@ public final class BulkChatDelete {
             refresh.setAccessible(true);
             refresh.invoke(vm);
         } catch (Throwable t) {
-            LokiLog.error("BulkChatDelete refreshSidebar", t);
+            logError("BulkChatDelete refreshSidebar", t);
         }
     }
 
@@ -585,7 +585,7 @@ public final class BulkChatDelete {
                 }
             }
         } catch (Throwable t) {
-            LokiLog.error("BulkChatDelete coroutineContext", t);
+            logError("BulkChatDelete coroutineContext", t);
         }
         return null;
     }
@@ -703,6 +703,10 @@ public final class BulkChatDelete {
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    private static void logError(String msg, Throwable t) {
+        LokiLog.error(ChatGPTExport.currentActivity(), msg, t);
     }
 
     private static Object unit(ClassLoader loader) {
