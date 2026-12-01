@@ -326,5 +326,16 @@
   "Delete selected": "Delete selected",
   "Archive selected": "Archive selected",
   "Deleting %1$d of %2$d": "Deleting %1$d of %2$d",
-  "This action permanently deletes the selected conversations.": "This action permanently deletes the selected conversations."
+  "This action permanently deletes the selected conversations.": "This action permanently deletes the selected conversations.",
+  "Adds Select to the sidebar conversation menu to delete or archive multiple chats.": "Adds Select to the sidebar conversation menu to delete or archive multiple chats.",
+  "No conversations available.": "No conversations available.",
+  "%1$d selected": "%1$d selected",
+  "Deselect all": "Deselect all",
+  "Locked": "Locked",
+  "Delete %1$d conversations?": "Delete %1$d conversations?",
+  "Delete": "Delete",
+  "Sidebar controller unavailable. Reopen the sidebar and try again.": "Sidebar controller unavailable. Reopen the sidebar and try again.",
+  "Archiving %1$d of %2$d": "Archiving %1$d of %2$d",
+  "Completed: %1$d processed.": "Completed: %1$d processed.",
+  "Completed: %1$d processed, %2$d failed.": "Completed: %1$d processed, %2$d failed."
 }

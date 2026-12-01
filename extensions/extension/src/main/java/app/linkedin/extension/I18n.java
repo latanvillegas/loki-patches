@@ -15,7 +15,7 @@ import java.util.Map;
  * generates from src/main/translations. An unknown key, an empty translation or a language without
  * a table all end at the English text, so a half translated screen still reads correctly.
  */
-final class I18n {
+public final class I18n {
     /** Value of the language setting that means "follow the device". */
     static final String LANGUAGE_AUTO = "auto";
     private static final String FALLBACK_LANGUAGE = "en";
@@ -52,7 +52,7 @@ final class I18n {
     }
 
     /** The current language's text for {@code english}, or {@code english} when there is none. */
-    static String tr(String englishText) {
+    public static String tr(String englishText) {
         if (englishText == null) return null;
         String wanted = language();
         if (!wanted.equals(tableLanguage)) {
@@ -66,7 +66,7 @@ final class I18n {
     }
 
     /** A translated template filled in, for example f("Made by %1$s", AUTHOR). */
-    static String f(String template, Object... values) {
+    public static String f(String template, Object... values) {
         return String.format(tr(template), values);
     }
 }

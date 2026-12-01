@@ -9,27 +9,61 @@ import app.chatgpt.patches.shared.Constants.COMPATIBILITY_CHATGPT
 import app.loki.patches.universal.menuFlagPatch
 import app.loki.patches.universal.menuPatch
 import app.morphe.patcher.Fingerprint
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
+import app.morphe.patcher.patch.resourcePatch
+import com.android.tools.smali.dexlib2.AccessFlags
+import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
+import org.w3c.dom.Element
 
-private val deleteConversationFingerprint = Fingerprint(
-    strings = listOf("deleteConversation"),
-    custom = match@{ method, _ ->
-        method.parameterTypes.size == 3 && method.returnType == "Ljava/lang/Object;"
+private const val REMOVE_FROM_PROJECT = 0x7f130c9dL
+private const val ARCHIVE_CHAT = 0x7f130c44L
+private const val FIND_IN_CHAT = 0x7f130bbfL
+
+private val bulkSelectLabel = resourcePatch {
+    execute {
+        document("res/values/strings.xml").use { document ->
+            val root = document.documentElement
+            for (i in 0 until root.childNodes.length) {
+                val node = root.childNodes.item(i)
+                if (node is Element && node.getAttribute("name") == "loki_bulk_select") return@use
+            }
+            root.appendChild(document.createElement("string").apply {
+                setAttribute("name", "loki_bulk_select")
+                textContent = "Seleccionar"
+            })
+        }
+    }
+}
+
+private val historyContextMenuBuilderFingerprint = Fingerprint(
+    returnType = "Ljava/lang/Object;",
+    parameters = listOf("Ljava/lang/Object;"),
+    custom = match@{ method, classDef ->
+        if (method.name != "invoke" || classDef.fields.count() != 15) return@match false
+        val literals = method.implementation?.instructions
+            ?.mapNotNull { (it as? WideLiteralInstruction)?.wideLiteral }?.toSet() ?: return@match false
+        REMOVE_FROM_PROJECT in literals && ARCHIVE_CHAT in literals && FIND_IN_CHAT !in literals
     },
 )
 
-private val archiveConversationFingerprint = Fingerprint(
-    strings = listOf("archiveConversation"),
+private val historySidebarItemFingerprint = Fingerprint(
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
+    returnType = "V",
+    strings = listOf("HistorySidebarItem"),
     custom = match@{ method, _ ->
-        method.parameterTypes.size == 4 && method.returnType == "Ljava/lang/Object;"
+        method.parameterTypes.size == 14
     },
 )
 
-private val sidebarConversationFingerprint = Fingerprint(
-    strings = listOf("SidebarConversation_"),
-    custom = match@{ method, _ ->
-        method.parameterTypes.size == 7 && method.returnType == "V"
+private val historyViewModelInitFingerprint = Fingerprint(
+    custom = match@{ method, classDef ->
+        method.name == "<init>" &&
+            method.parameterTypes.size == 14 &&
+            classDef.methods.any { m -> m.name == "R" && m.parameterTypes.size == 3 && m.returnType == "Ljava/lang/Object;" } &&
+            classDef.methods.any { m -> m.name == "M" && m.parameterTypes.size == 3 && m.returnType == "Ljava/lang/Object;" }
     },
 )
 
@@ -44,20 +78,37 @@ val bulkChatDeletePatch = bytecodePatch(
     dependsOn(menuFlagPatch("app.loki.menu.bulkdelete"))
     dependsOn(menuPatch)
     dependsOn(settingsRowPatch)
+    dependsOn(bulkSelectLabel)
 
     execute {
-        val deleteMethod = deleteConversationFingerprint.method
-        val archiveMethod = archiveConversationFingerprint.method
-        val sidebarMethod = sidebarConversationFingerprint.method
+        val menuMethod = historyContextMenuBuilderFingerprint.method
+        if (menuMethod.implementation == null) {
+            throw PatchException("Bulk Chat Delete: HistoryContextMenu builder has no implementation")
+        }
+        menuMethod.addInstructions(
+            0,
+            "invoke-static/range {p0 .. p1}, Lapp/loki/extension/BulkChatDelete;->menu(Ljava/lang/Object;Ljava/lang/Object;)V",
+        )
 
-        if (deleteMethod.implementation == null) {
-            throw PatchException("Bulk Chat Delete: deleteConversation has no implementation")
+        val sidebarItemMethod = historySidebarItemFingerprint.method
+        if (sidebarItemMethod.implementation == null) {
+            throw PatchException("Bulk Chat Delete: HistorySidebarItem has no implementation")
         }
-        if (archiveMethod.implementation == null) {
-            throw PatchException("Bulk Chat Delete: archiveConversation has no implementation")
+        sidebarItemMethod.addInstructions(
+            0,
+            "invoke-static/range {p0 .. p0}, Lapp/loki/extension/BulkChatDelete;->observeSidebarItem(Ljava/lang/Object;)V",
+        )
+
+        val vmInitMethod = historyViewModelInitFingerprint.method
+        val vmInsns = vmInitMethod.implementation?.instructions
+            ?: throw PatchException("Bulk Chat Delete: HistoryViewModel.<init> has no implementation")
+        val returnIndex = vmInsns.indexOfLast { it.opcode == Opcode.RETURN_VOID }
+        if (returnIndex < 0) {
+            throw PatchException("Bulk Chat Delete: HistoryViewModel.<init> missing return-void")
         }
-        if (sidebarMethod.implementation == null) {
-            throw PatchException("Bulk Chat Delete: SidebarConversation_ has no implementation")
-        }
+        vmInitMethod.addInstructions(
+            returnIndex,
+            "invoke-static/range {p0 .. p0}, Lapp/loki/extension/BulkChatDelete;->setViewModel(Ljava/lang/Object;)V",
+        )
     }
 }

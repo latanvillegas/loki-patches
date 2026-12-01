@@ -165,6 +165,9 @@ final class HostPages {
                 "chatgpt_plaincopy", true);
         imoToggle(context, page, "app.loki.menu.extbrowser", "Open links in your browser",
                 "Links open in your own browser app instead of ChatGPT's built-in tab.", "chatgpt_browser", true);
+        imoToggle(context, page, "app.loki.menu.bulkdelete", "Multi-select conversations",
+                "Adds Select to the sidebar conversation menu to delete or archive multiple chats.",
+                "chatgpt_bulkdelete", true);
         if (on(context, "app.loki.menu.mdexport")) {
             page.toggle("Share after export", "After Export as Markdown (in a chat's ⋮ menu) saves the file to "
                     + "Downloads/ChatGPT, opens the Share sheet.", new SettingsActivity.Toggle() {

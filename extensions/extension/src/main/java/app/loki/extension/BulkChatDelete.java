@@ -1,0 +1,771 @@
+/*
+ * Copyright (C) 2026 Lokesh Sparrow
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+package app.loki.extension;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+import app.linkedin.extension.I18n;
+import app.linkedin.extension.MaterialYou;
+
+/**
+ * Multi-select delete and archive engine for ChatGPT's sidebar conversations.
+ *
+ * <p>Injects "Select" ("Seleccionar") into ChatGPT's native sidebar conversation context menu,
+ * collects visible {@code sjd0} conversation items, and invokes {@code y6v.R} (delete) or
+ * {@code y6v.M} (archive) sequentially with real server confirmation via Kotlin continuations.
+ */
+@SuppressWarnings("unused")
+public final class BulkChatDelete {
+    private static final String SWITCH_KEY = "chatgpt_bulkdelete";
+    private static final String ICON_FILE =
+            "composeResources/com.openai.kmp.platform.design.resources/drawable/ds_square_checkmark_regular_24.xml";
+
+    private static final Map<String, ChatItem> OBSERVED_ITEMS = new LinkedHashMap<>();
+    private static volatile WeakReference<Object> viewModelRef = new WeakReference<>(null);
+    private static volatile Object menuIconCache;
+
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    private BulkChatDelete() {
+    }
+
+    static final class ChatItem {
+        final String id;
+        final String key;
+        final String title;
+        final Object rawItem;
+        final boolean locked;
+
+        ChatItem(String id, String key, String title, Object rawItem, boolean locked) {
+            this.id = id;
+            this.key = key;
+            this.title = title;
+            this.rawItem = rawItem;
+            this.locked = locked;
+        }
+    }
+
+    // ---------------------------------------------------------------- Hooks called from DEX
+
+    /** Called at the end of {@code y6v.<init>} to keep a reference to the active HistoryViewModel. */
+    public static void setViewModel(Object vm) {
+        if (vm != null) {
+            viewModelRef = new WeakReference<>(vm);
+        }
+    }
+
+    /** Called at entry of {@code jzc.l} (HistorySidebarItem) for each rendered conversation row. */
+    public static void observeSidebarItem(Object sjd0) {
+        if (sjd0 == null) return;
+        try {
+            Class<?> cls = sjd0.getClass();
+            String id = readString(cls, sjd0, "a");
+            if (id == null || id.isEmpty()) return;
+            String title = readString(cls, sjd0, "b");
+            String key = readString(cls, sjd0, "y");
+            boolean locked = readBoolean(cls, sjd0, "z");
+            synchronized (OBSERVED_ITEMS) {
+                OBSERVED_ITEMS.put(id, new ChatItem(
+                        id,
+                        key != null ? key : id,
+                        (title != null && !title.isEmpty()) ? title : id,
+                        sjd0,
+                        locked
+                ));
+            }
+        } catch (Throwable t) {
+            LokiLog.error("BulkChatDelete observeSidebarItem", t);
+        }
+    }
+
+    /** Called inside {@code kjd0.invoke(LazyListScope)} to add "Select" to the conversation menu. */
+    public static void menu(Object source, Object builder) {
+        if (!ChatGPTExtras.on(SWITCH_KEY)) return;
+        try {
+            Activity activity = ChatGPTExport.currentActivity();
+            if (activity == null) return;
+            int label = activity.getResources().getIdentifier("loki_bulk_select", "string", activity.getPackageName());
+            if (label == 0) return;
+
+            ClassLoader loader = builder.getClass().getClassLoader();
+            Method add = findMenuBuilderMethod(loader, builder);
+            if (add == null) return;
+
+            final String initialId = readString(source.getClass(), source, "g");
+            final Object dismissController = readField(source.getClass(), source, "c");
+
+            Class<?> function0 = Class.forName("kotlin.jvm.functions.Function0", true, loader);
+            Object click = Proxy.newProxyInstance(loader, new Class<?>[] {function0}, (proxy, method, args) -> {
+                if ("invoke".equals(method.getName())) {
+                    dismissNativeMenu(dismissController);
+                    MAIN.post(() -> {
+                        Activity act = ChatGPTExport.currentActivity();
+                        if (act != null) showMultiSelectDialog(act, initialId);
+                    });
+                    return unit(loader);
+                }
+                return defaultObjectMethod(proxy, method, args);
+            });
+            add.setAccessible(true);
+            add.invoke(null, builder, label, click, false, false, false, false, false,
+                    menuIcon(loader), 0, null, 1788);
+        } catch (Throwable t) {
+            LokiLog.error("BulkChatDelete menu", t);
+        }
+    }
+
+    private static void dismissNativeMenu(Object guu) {
+        if (guu == null) return;
+        try {
+            Method dismiss = guu.getClass().getDeclaredMethod("a", boolean.class);
+            dismiss.setAccessible(true);
+            dismiss.invoke(guu, false);
+        } catch (Throwable t) {
+            LokiLog.error("BulkChatDelete dismiss", t);
+        }
+    }
+
+    // ---------------------------------------------------------------- Multi-select UI
+
+    private static void showMultiSelectDialog(Activity activity, String initialId) {
+        showMultiSelectDialog(activity, initialId, null);
+    }
+
+    private static void showMultiSelectDialog(Activity activity, String initialId, Set<String> presetSelection) {
+        List<ChatItem> items = snapshotItems();
+        if (items.isEmpty()) {
+            Toast.makeText(activity, I18n.tr("No conversations available."), Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        Theme theme = Theme.resolve(activity);
+        Set<String> selectedIds = new LinkedHashSet<>();
+        if (presetSelection != null) {
+            for (ChatItem item : items) {
+                if (!item.locked && presetSelection.contains(item.id)) {
+                    selectedIds.add(item.id);
+                }
+            }
+        } else if (initialId != null) {
+            for (ChatItem item : items) {
+                if ((initialId.equals(item.id) || initialId.equals(item.key)) && !item.locked) {
+                    selectedIds.add(item.id);
+                    break;
+                }
+            }
+        }
+
+        int pad = dp(activity, 16);
+        LinearLayout root = new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(pad, pad, pad, pad);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(theme.background);
+        bg.setCornerRadius(dp(activity, 20));
+        bg.setStroke(dp(activity, 1), theme.border);
+        root.setBackground(bg);
+
+        TextView titleView = new TextView(activity);
+        titleView.setText(I18n.tr("Multi-select conversations"));
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        titleView.setTextColor(theme.ink);
+        titleView.setTypeface(titleView.getTypeface(), android.graphics.Typeface.BOLD);
+        root.addView(titleView);
+
+        TextView countView = new TextView(activity);
+        countView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        countView.setTextColor(theme.accent);
+        countView.setPadding(0, dp(activity, 4), 0, dp(activity, 10));
+        root.addView(countView);
+
+        // Top controls: Select All / Deselect All + Cancel
+        LinearLayout topControls = new LinearLayout(activity);
+        topControls.setOrientation(LinearLayout.HORIZONTAL);
+        topControls.setGravity(Gravity.CENTER_VERTICAL);
+        topControls.setPadding(0, 0, 0, dp(activity, 8));
+
+        Button selectAllBtn = styledButton(activity, I18n.tr("Select all"), theme.panel, theme.ink);
+        Button cancelModeBtn = styledButton(activity, I18n.tr("Cancel"), theme.panel, theme.inkMuted);
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        btnLp.rightMargin = dp(activity, 8);
+        topControls.addView(selectAllBtn, btnLp);
+        topControls.addView(cancelModeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(topControls);
+
+        // Scrollable conversation list
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout listLayout = new LinearLayout(activity);
+        listLayout.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(listLayout);
+        int maxListHeight = (int) (activity.getResources().getDisplayMetrics().heightPixels * 0.45f);
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, maxListHeight);
+        root.addView(scroll, scrollLp);
+
+        // Bottom actions: Archive Selected + Delete Selected
+        LinearLayout bottomBar = new LinearLayout(activity);
+        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
+        bottomBar.setPadding(0, dp(activity, 12), 0, 0);
+
+        Button archiveBtn = styledButton(activity, I18n.tr("Archive selected"), theme.panel, theme.ink);
+        Button deleteBtn = styledButton(activity, I18n.tr("Delete selected"), 0xFFB91C1C, 0xFFFFFFFF);
+        LinearLayout.LayoutParams actionLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        actionLp.rightMargin = dp(activity, 8);
+        bottomBar.addView(archiveBtn, actionLp);
+        bottomBar.addView(deleteBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(bottomBar);
+
+        final AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setView(root)
+                .setCancelable(true)
+                .create();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        }
+
+        final List<CheckBox> checkBoxes = new ArrayList<>();
+        final Runnable updateCounters = () -> {
+            int n = selectedIds.size();
+            countView.setText(I18n.f("%1$d selected", n));
+            boolean anyUnlocked = false;
+            boolean allUnlockedSelected = true;
+            for (ChatItem it : items) {
+                if (!it.locked) {
+                    anyUnlocked = true;
+                    if (!selectedIds.contains(it.id)) {
+                        allUnlockedSelected = false;
+                        break;
+                    }
+                }
+            }
+            selectAllBtn.setText(I18n.tr(anyUnlocked && allUnlockedSelected ? "Deselect all" : "Select all"));
+            deleteBtn.setEnabled(n > 0);
+            archiveBtn.setEnabled(n > 0);
+            deleteBtn.setAlpha(n > 0 ? 1f : 0.45f);
+            archiveBtn.setAlpha(n > 0 ? 1f : 0.45f);
+        };
+
+        for (ChatItem item : items) {
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8));
+            GradientDrawable rowBg = new GradientDrawable();
+            rowBg.setColor(theme.surface);
+            rowBg.setCornerRadius(dp(activity, 12));
+            row.setBackground(rowBg);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.bottomMargin = dp(activity, 6);
+
+            CheckBox cb = new CheckBox(activity);
+            cb.setButtonTintList(ColorStateList.valueOf(item.locked ? theme.inkMuted : theme.accent));
+            cb.setEnabled(!item.locked);
+            cb.setChecked(selectedIds.contains(item.id));
+            cb.setTag(item);
+            cb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (item.locked) {
+                    buttonView.setChecked(false);
+                    return;
+                }
+                if (isChecked) selectedIds.add(item.id);
+                else selectedIds.remove(item.id);
+                updateCounters.run();
+            });
+            checkBoxes.add(cb);
+
+            TextView label = new TextView(activity);
+            label.setText(item.locked ? item.title + " (" + I18n.tr("Locked") + ")" : item.title);
+            label.setTextColor(item.locked ? theme.inkMuted : theme.ink);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            label.setMaxLines(2);
+            LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lblLp.leftMargin = dp(activity, 8);
+
+            row.addView(cb);
+            row.addView(label, lblLp);
+            row.setOnClickListener(v -> {
+                if (!item.locked) cb.setChecked(!cb.isChecked());
+            });
+            listLayout.addView(row, rowLp);
+        }
+
+        updateCounters.run();
+
+        selectAllBtn.setOnClickListener(v -> {
+            boolean allSelected = true;
+            for (ChatItem it : items) {
+                if (!it.locked && !selectedIds.contains(it.id)) {
+                    allSelected = false;
+                    break;
+                }
+            }
+            if (allSelected) {
+                selectedIds.clear();
+            } else {
+                for (ChatItem it : items) {
+                    if (!it.locked) selectedIds.add(it.id);
+                }
+            }
+            for (CheckBox cb : checkBoxes) {
+                ChatItem it = (ChatItem) cb.getTag();
+                cb.setChecked(selectedIds.contains(it.id));
+            }
+            updateCounters.run();
+        });
+
+        cancelModeBtn.setOnClickListener(v -> dialog.dismiss());
+
+        archiveBtn.setOnClickListener(v -> {
+            List<ChatItem> targets = collectTargets(items, selectedIds);
+            if (targets.isEmpty()) return;
+            dialog.dismiss();
+            executeSequential(activity, targets, false);
+        });
+
+        deleteBtn.setOnClickListener(v -> {
+            List<ChatItem> targets = collectTargets(items, selectedIds);
+            if (targets.isEmpty()) return;
+            showDeleteConfirmation(activity, theme, targets, () -> {
+                dialog.dismiss();
+                executeSequential(activity, targets, true);
+            });
+        });
+
+        dialog.show();
+    }
+
+    private static void showDeleteConfirmation(Activity activity, Theme theme, List<ChatItem> targets, Runnable onConfirm) {
+        AlertDialog confirm = new AlertDialog.Builder(activity)
+                .setTitle(I18n.f("Delete %1$d conversations?", targets.size()))
+                .setMessage(I18n.tr("This action permanently deletes the selected conversations."))
+                .setNegativeButton(I18n.tr("Cancel"), null)
+                .setPositiveButton(I18n.tr("Delete"), (d, w) -> onConfirm.run())
+                .create();
+        confirm.show();
+        Button pos = confirm.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (pos != null) pos.setTextColor(0xFFEF4444);
+        Button neg = confirm.getButton(AlertDialog.BUTTON_NEGATIVE);
+        if (neg != null) neg.setTextColor(theme.accent);
+    }
+
+    // ---------------------------------------------------------------- Sequential Native Engine
+
+    private static void executeSequential(Activity activity, List<ChatItem> targets, boolean delete) {
+        Object vm = viewModelRef.get();
+        if (vm == null) {
+            Toast.makeText(activity, I18n.tr("Sidebar controller unavailable. Reopen the sidebar and try again."), Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        Theme theme = Theme.resolve(activity);
+        AtomicBoolean cancelled = new AtomicBoolean(false);
+
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(activity, 20), dp(activity, 18), dp(activity, 20), dp(activity, 18));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(theme.background);
+        bg.setCornerRadius(dp(activity, 18));
+        box.setBackground(bg);
+
+        TextView progressText = new TextView(activity);
+        progressText.setTextColor(theme.ink);
+        progressText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        progressText.setText(I18n.f(delete ? "Deleting %1$d of %2$d" : "Archiving %1$d of %2$d", 0, targets.size()));
+        box.addView(progressText);
+
+        ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(targets.size());
+        bar.setProgress(0);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        barLp.topMargin = dp(activity, 12);
+        barLp.bottomMargin = dp(activity, 12);
+        box.addView(bar, barLp);
+
+        Button cancelBtn = styledButton(activity, I18n.tr("Cancel"), theme.panel, theme.ink);
+        box.addView(cancelBtn);
+
+        AlertDialog progressDialog = new AlertDialog.Builder(activity)
+                .setView(box)
+                .setCancelable(false)
+                .create();
+        if (progressDialog.getWindow() != null) {
+            progressDialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        }
+        cancelBtn.setOnClickListener(v -> cancelled.set(true));
+        progressDialog.show();
+
+        new Thread(() -> {
+            int succeeded = 0;
+            List<ChatItem> failed = new ArrayList<>();
+            int total = targets.size();
+
+            for (int i = 0; i < total; i++) {
+                if (cancelled.get()) {
+                    for (int j = i; j < total; j++) failed.add(targets.get(j));
+                    break;
+                }
+                final int step = i + 1;
+                MAIN.post(() -> {
+                    progressText.setText(I18n.f(delete ? "Deleting %1$d of %2$d" : "Archiving %1$d of %2$d", step, total));
+                    bar.setProgress(step);
+                });
+
+                ChatItem item = targets.get(i);
+                boolean ok = invokeNativeOperation(vm, item, delete);
+                if (ok) {
+                    succeeded++;
+                    synchronized (OBSERVED_ITEMS) {
+                        OBSERVED_ITEMS.remove(item.id);
+                    }
+                } else {
+                    failed.add(item);
+                }
+            }
+
+            refreshSidebar(vm);
+            final int okCount = succeeded;
+            final int failCount = failed.size();
+            final Set<String> failedIds = new LinkedHashSet<>();
+            for (ChatItem f : failed) failedIds.add(f.id);
+            MAIN.post(() -> {
+                if (progressDialog.isShowing()) progressDialog.dismiss();
+                String msg = failCount == 0
+                        ? I18n.f("Completed: %1$d processed.", okCount)
+                        : I18n.f("Completed: %1$d processed, %2$d failed.", okCount, failCount);
+                Toast.makeText(activity, msg, Toast.LENGTH_LONG).show();
+                if (!failedIds.isEmpty()) {
+                    showMultiSelectDialog(activity, null, failedIds);
+                }
+            });
+        }, "LokiBulkChatOps").start();
+    }
+
+    private static boolean invokeNativeOperation(Object vm, ChatItem item, boolean delete) {
+        try {
+            ClassLoader loader = vm.getClass().getClassLoader();
+            Class<?> sjd0Class = item.rawItem.getClass();
+            Class<?> qiuClass = Class.forName("qiu", true, loader);
+            Class<?> oiuClass = Class.forName("oiu", true, loader);
+            Class<?> iaxClass = Class.forName("iax", true, loader);
+
+            Object coroutineContext = resolveCoroutineContext(vm, loader);
+            if (coroutineContext == null) return false;
+
+            Method targetMethod = vm.getClass().getDeclaredMethod(delete ? "R" : "M", sjd0Class, boolean.class, qiuClass);
+            targetMethod.setAccessible(true);
+
+            CountDownLatch latch = new CountDownLatch(1);
+            AtomicReference<Object> resumeResult = new AtomicReference<>();
+            Object completionProxy = Proxy.newProxyInstance(loader, new Class<?>[] {oiuClass}, (proxy, method, args) -> {
+                String name = method.getName();
+                if ("getContext".equals(name)) {
+                    return coroutineContext;
+                }
+                if ("resumeWith".equals(name)) {
+                    resumeResult.set(args != null && args.length > 0 ? args[0] : null);
+                    latch.countDown();
+                    return null;
+                }
+                return defaultObjectMethod(proxy, method, args);
+            });
+
+            Constructor<?> qiuCtor = qiuClass.getDeclaredConstructor(oiuClass, iaxClass);
+            qiuCtor.setAccessible(true);
+            Object cont = qiuCtor.newInstance(completionProxy, coroutineContext);
+
+            Object directResult = targetMethod.invoke(vm, item.rawItem, false, cont);
+            Object suspendedSentinel = resolveSuspendedSentinel(loader);
+            if (directResult != suspendedSentinel) {
+                resumeResult.set(directResult);
+                latch.countDown();
+            }
+
+            if (!latch.await(20, TimeUnit.SECONDS)) {
+                return false;
+            }
+            Object result = resumeResult.get();
+            if (result != null && result.getClass().getName().equals("qm21")) {
+                return false; // Kotlin Result$Failure
+            }
+            return !isStillInSidebarState(vm, item.id);
+        } catch (Throwable t) {
+            LokiLog.error("BulkChatDelete invokeNativeOperation", t);
+            return false;
+        }
+    }
+
+    private static boolean isStillInSidebarState(Object vm, String id) {
+        try {
+            Field stateFlowField = vm.getClass().getSuperclass().getDeclaredField("c");
+            stateFlowField.setAccessible(true);
+            Object stateFlow = stateFlowField.get(vm);
+            if (stateFlow == null) return false;
+            Object state = stateFlow.getClass().getMethod("getValue").invoke(stateFlow);
+            if (state == null) return false;
+            Field listField = state.getClass().getDeclaredField("i");
+            listField.setAccessible(true);
+            Object listObj = listField.get(state);
+            if (!(listObj instanceof List<?>)) return false;
+            for (Object entry : (List<?>) listObj) {
+                if (entry == null) continue;
+                String entryId = readString(entry.getClass(), entry, "a");
+                if (id.equals(entryId)) return true;
+            }
+            return false;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static void refreshSidebar(Object vm) {
+        try {
+            Method refresh = vm.getClass().getDeclaredMethod("T");
+            refresh.setAccessible(true);
+            refresh.invoke(vm);
+        } catch (Throwable t) {
+            LokiLog.error("BulkChatDelete refreshSidebar", t);
+        }
+    }
+
+    private static Object resolveCoroutineContext(Object vm, ClassLoader loader) {
+        try {
+            Field wawField = vm.getClass().getDeclaredField("h");
+            wawField.setAccessible(true);
+            Object waw = wawField.get(vm);
+            if (waw != null) {
+                Field scopeField = waw.getClass().getDeclaredField("g");
+                scopeField.setAccessible(true);
+                Object scope = scopeField.get(waw);
+                if (scope != null) {
+                    return scope.getClass().getMethod("getCoroutineContext").invoke(scope);
+                }
+            }
+        } catch (Throwable t) {
+            LokiLog.error("BulkChatDelete coroutineContext", t);
+        }
+        return null;
+    }
+
+    private static Object resolveSuspendedSentinel(ClassLoader loader) throws Exception {
+        Field f = Class.forName("bbx", true, loader).getDeclaredField("a");
+        f.setAccessible(true);
+        return f.get(null);
+    }
+
+    // ---------------------------------------------------------------- Helpers
+
+    private static List<ChatItem> snapshotItems() {
+        synchronized (OBSERVED_ITEMS) {
+            return new ArrayList<>(OBSERVED_ITEMS.values());
+        }
+    }
+
+    private static List<ChatItem> collectTargets(List<ChatItem> items, Set<String> selectedIds) {
+        List<ChatItem> out = new ArrayList<>();
+        for (ChatItem item : items) {
+            if (!item.locked && selectedIds.contains(item.id)) {
+                out.add(item);
+            }
+        }
+        return out;
+    }
+
+    private static Method findMenuBuilderMethod(ClassLoader loader, Object builder) throws Exception {
+        for (Method m : Class.forName("cgn1", true, loader).getDeclaredMethods()) {
+            Class<?>[] p = m.getParameterTypes();
+            if ("m".equals(m.getName()) && p.length == 12 && p[0].isInstance(builder) && p[1] == int.class) {
+                return m;
+            }
+        }
+        return null;
+    }
+
+    private static Object menuIcon(ClassLoader loader) throws Exception {
+        if (menuIconCache != null) return menuIconCache;
+        final Object icon = ChatGPTExtras.icon(loader, "drawable:ds_square_checkmark_regular_24", ICON_FILE);
+        Method draw = null;
+        Class<?> iconType = Class.forName("k7e0", true, loader);
+        for (Method m : Class.forName("gah0", true, loader).getDeclaredMethods()) {
+            Class<?>[] p = m.getParameterTypes();
+            if ("j".equals(m.getName()) && p.length == 7 && p[1] == iconType && p[3] == long.class) {
+                draw = m;
+                break;
+            }
+        }
+        if (draw == null) return null;
+        draw.setAccessible(true);
+        final Method paint = draw;
+        Field empty = Class.forName("cep0", true, loader).getDeclaredField("a");
+        empty.setAccessible(true);
+        final Object modifier = empty.get(null);
+        Class<?> function3 = Class.forName("kotlin.jvm.functions.Function3", true, loader);
+        Object content = Proxy.newProxyInstance(loader, new Class<?>[] {function3}, (proxy, method, args) -> {
+            if ("invoke".equals(method.getName())) {
+                int flags = (Integer) args[2];
+                paint.invoke(null, args[0], icon, modifier, 0L, args[1], 56 | (flags & 14), 6);
+                return unit(loader);
+            }
+            return defaultObjectMethod(proxy, method, args);
+        });
+        Class<?> holder = Class.forName("kur", true, loader);
+        for (Constructor<?> c : holder.getDeclaredConstructors()) {
+            Class<?>[] p = c.getParameterTypes();
+            if (p.length == 3 && p[0] == int.class && p[2] == boolean.class) {
+                c.setAccessible(true);
+                menuIconCache = c.newInstance(0x10B01C5, content, false);
+                return menuIconCache;
+            }
+        }
+        return null;
+    }
+
+    private static Button styledButton(Context context, String text, int bgColor, int textColor) {
+        Button b = new Button(context);
+        b.setText(text);
+        b.setTextColor(textColor);
+        b.setAllCaps(false);
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(bgColor);
+        d.setCornerRadius(dp(context, 12));
+        b.setBackground(d);
+        return b;
+    }
+
+    private static int dp(Context context, int dp) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, dp, context.getResources().getDisplayMetrics()));
+    }
+
+    private static String readString(Class<?> cls, Object obj, String fieldName) {
+        Object v = readField(cls, obj, fieldName);
+        return v instanceof String ? (String) v : null;
+    }
+
+    private static boolean readBoolean(Class<?> cls, Object obj, String fieldName) {
+        try {
+            Field f = cls.getDeclaredField(fieldName);
+            f.setAccessible(true);
+            return f.getBoolean(obj);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static Object readField(Class<?> cls, Object obj, String fieldName) {
+        try {
+            Field f = cls.getDeclaredField(fieldName);
+            f.setAccessible(true);
+            return f.get(obj);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Object unit(ClassLoader loader) {
+        try {
+            Field f = Class.forName("jbe1", true, loader).getDeclaredField("a");
+            f.setAccessible(true);
+            return f.get(null);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static Object defaultObjectMethod(Object proxy, Method method, Object[] args) {
+        switch (method.getName()) {
+            case "hashCode": return System.identityHashCode(proxy);
+            case "equals": return proxy == (args != null && args.length > 0 ? args[0] : null);
+            case "toString": return "LokiBulkChatDelete";
+            default: return null;
+        }
+    }
+
+    private static final class Theme {
+        final int background;
+        final int surface;
+        final int panel;
+        final int border;
+        final int ink;
+        final int inkMuted;
+        final int accent;
+
+        Theme(int background, int surface, int panel, int border, int ink, int inkMuted, int accent) {
+            this.background = background;
+            this.surface = surface;
+            this.panel = panel;
+            this.border = border;
+            this.ink = ink;
+            this.inkMuted = inkMuted;
+            this.accent = accent;
+        }
+
+        static Theme resolve(Context context) {
+            int nightMask = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+            boolean dark = nightMask == Configuration.UI_MODE_NIGHT_YES;
+            boolean customTheme = hasMetaFlag(context, "app.loki.menu.customtheme");
+            int accent = MaterialYou.settingsAccent(dark, dark ? 0xFF38BDF8 : 0xFF10A37F);
+            if (!dark) {
+                return new Theme(0xFFFFFFFF, 0xFFF3F3F3, 0xFFE8E8E8, 0xFFD4D4D4, 0xFF0D0D0D, 0xFF5D5D5D, accent);
+            }
+            if (customTheme) {
+                return new Theme(0xFF000000, 0xFF0B1220, 0xFF111E30, 0xFF20334D, 0xFFE8E8E8, 0xFF94A3B8, accent);
+            }
+            return new Theme(0xFF212121, 0xFF303030, 0xFF3A3A3A, 0xFF414141, 0xFFECECEC, 0xFFAFAFAF, accent);
+        }
+
+        private static boolean hasMetaFlag(Context context, String key) {
+            try {
+                ApplicationInfo ai = context.getPackageManager().getApplicationInfo(
+                        context.getPackageName(), PackageManager.GET_META_DATA);
+                Bundle meta = ai.metaData;
+                return meta != null && meta.getBoolean(key, false);
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+    }
+}

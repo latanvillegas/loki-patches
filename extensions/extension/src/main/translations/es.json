@@ -323,8 +323,19 @@
   "Multi-select conversations": "Selección múltiple de conversaciones",
   "Select": "Seleccionar",
   "Select all": "Seleccionar todo",
-  "Delete selected": "Eliminar seleccionados",
-  "Archive selected": "Archivar seleccionados",
+  "Delete selected": "Eliminar seleccionadas",
+  "Archive selected": "Archivar seleccionadas",
   "Deleting %1$d of %2$d": "Eliminando %1$d de %2$d",
-  "This action permanently deletes the selected conversations.": "Esta acción elimina permanentemente las conversaciones seleccionadas."
+  "This action permanently deletes the selected conversations.": "Esta acción elimina permanentemente las conversaciones seleccionadas.",
+  "Adds Select to the sidebar conversation menu to delete or archive multiple chats.": "Añade Seleccionar al menú contextual de la barra lateral para eliminar o archivar varios chats.",
+  "No conversations available.": "No hay conversaciones disponibles.",
+  "%1$d selected": "%1$d seleccionadas",
+  "Deselect all": "Deseleccionar todo",
+  "Locked": "Bloqueado",
+  "Delete %1$d conversations?": "¿Eliminar %1$d conversaciones?",
+  "Delete": "Eliminar",
+  "Sidebar controller unavailable. Reopen the sidebar and try again.": "Controlador de barra lateral no disponible. Vuelve a abrir la barra lateral e inténtalo de nuevo.",
+  "Archiving %1$d of %2$d": "Archivando %1$d de %2$d",
+  "Completed: %1$d processed.": "Completado: %1$d procesadas.",
+  "Completed: %1$d processed, %2$d failed.": "Completado: %1$d procesadas, %2$d fallidas."
 }

@@ -424,7 +424,7 @@ public final class MaterialYou {
     }
 
     /** The accent of the settings screen and its dialogs. */
-    static int settingsAccent(boolean dark, int fallback) {
+    public static int settingsAccent(boolean dark, int fallback) {
         int[] colors = settingsColors(dark);
         return colors != null ? colors[3] : fallback;
     }
