@@ -1,0 +1,55 @@
+# Copyright (C) 2026 Lokesh Sparrow
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+name: Development Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  build:
+    name: Build Experimental MPP
+    if: github.ref == 'refs/heads/feature/chatgpt-custom-theme'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Audit every app in the bundle
+        run: python3 tools/audit.py
+
+      - name: Build Android MPP
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew :patches:buildAndroid --no-daemon --stacktrace
+
+      - name: Verify MPP and generate SHA-256
+        id: mpp
+        run: |
+          MPP_FILE=$(find patches/build -maxdepth 4 -name "*.mpp" | head -n 1)
+          if [ -z "$MPP_FILE" ] || [ ! -f "$MPP_FILE" ]; then
+            echo "ERROR: No .mpp artifact found"
+            exit 1
+          fi
+          ls -lh "$MPP_FILE"
+          sha256sum "$MPP_FILE" | tee mpp.sha256
+          echo "path=$MPP_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Upload MPP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatgpt-custom-theme-v012-mpp
+          path: |
+            ${{ steps.mpp.outputs.path }}
+            mpp.sha256
