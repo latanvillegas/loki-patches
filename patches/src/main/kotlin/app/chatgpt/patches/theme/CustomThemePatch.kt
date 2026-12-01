@@ -13,10 +13,9 @@ import app.morphe.patcher.patch.bytecodePatch
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction31i
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction51l
-import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 private val MIDNIGHT_BLUE_COMPOSE_MAP = mapOf(
     0x00000000FF0D0D0DL to 0x00000000FF080E18L,
@@ -26,20 +25,11 @@ private val MIDNIGHT_BLUE_COMPOSE_MAP = mapOf(
 )
 
 private val darkThemeBuilderFingerprint = Fingerprint(
-    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
-    custom = match@{ method, _ ->
-        if (method.parameterTypes.size != 1) return@match false
-        val insns = method.implementation?.instructions ?: return@match false
-        val literals = insns.filterIsInstance<Instruction51l>()
-            .filter { it.opcode == Opcode.CONST_WIDE }
-            .map { it.wideLiteral }
-            .toSet()
-        if (!MIDNIGHT_BLUE_COMPOSE_MAP.keys.all { it in literals }) return@match false
-        insns.any { insn ->
-            if (insn.opcode != Opcode.INVOKE_STATIC_RANGE && insn.opcode != Opcode.INVOKE_STATIC) return@any false
-            val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: return@any false
-            ref.returnType == "J" && ref.parameterTypes.size == 1 && ref.parameterTypes[0].toString() == "J"
-        }
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC, AccessFlags.FINAL),
+    returnType = "Lwdr;",
+    parameters = listOf("La9r;"),
+    custom = match@{ method, classDef ->
+        classDef.type == "Lbxd1;" && method.name == "G"
     },
 )
 
@@ -65,24 +55,31 @@ val customThemePatch = bytecodePatch(
     execute {
         val darkMethod = darkThemeBuilderFingerprint.method
         val darkInsns = darkMethod.implementation?.instructions
-            ?: throw PatchException("Custom Theme: darkThemeBuilderFingerprint has no implementation")
+            ?: throw PatchException("Custom Theme: Lbxd1;->G(La9r;)Lwdr; has no implementation")
 
+        val foundCounts = mutableMapOf<Long, Int>()
         val darkTargets = mutableListOf<Pair<Int, String>>()
         for ((index, insn) in darkInsns.withIndex()) {
             if (insn !is Instruction51l || insn.opcode != Opcode.CONST_WIDE) continue
-            val replacement = MIDNIGHT_BLUE_COMPOSE_MAP[insn.wideLiteral] ?: continue
+            val literal = insn.wideLiteral
+            val replacement = MIDNIGHT_BLUE_COMPOSE_MAP[literal] ?: continue
+            foundCounts[literal] = (foundCounts[literal] ?: 0) + 1
             val reg = (insn as OneRegisterInstruction).registerA
             darkTargets.add(index to "const-wide v$reg, 0x${replacement.toString(16)}L")
         }
-        if (darkTargets.size != MIDNIGHT_BLUE_COMPOSE_MAP.size) {
-            throw PatchException(
-                "Custom Theme: expected ${MIDNIGHT_BLUE_COMPOSE_MAP.size} surface constants in ${darkMethod.name}, found ${darkTargets.size}",
-            )
+
+        for (expected in MIDNIGHT_BLUE_COMPOSE_MAP.keys) {
+            val count = foundCounts[expected] ?: 0
+            if (count != 1) {
+                throw PatchException(
+                    "Custom Theme: expected 1 CONST_WIDE 0x${expected.toString(16)}L in Lbxd1;->G(La9r;)Lwdr;, found $count",
+                )
+            }
         }
 
         val popoverMethod = valdiPopoverSurfaceFingerprint.method
         val popoverInsns = popoverMethod.implementation?.instructions
-            ?: throw PatchException("Custom Theme: valdiPopoverSurfaceFingerprint has no implementation")
+            ?: throw PatchException("Custom Theme: DILPopoverSheetView.resolveSurfaceColor has no implementation")
 
         val popoverTargets = mutableListOf<Pair<Int, String>>()
         for ((index, insn) in popoverInsns.withIndex()) {
@@ -94,7 +91,7 @@ val customThemePatch = bytecodePatch(
         }
         if (popoverTargets.size != 1) {
             throw PatchException(
-                "Custom Theme: expected 1 dark surface constant in resolveSurfaceColor, found ${popoverTargets.size}",
+                "Custom Theme: expected 1 CONST 0xFF212121 in DILPopoverSheetView.resolveSurfaceColor, found ${popoverTargets.size}",
             )
         }
 
