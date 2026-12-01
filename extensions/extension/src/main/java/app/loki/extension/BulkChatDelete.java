@@ -452,41 +452,52 @@ public final class BulkChatDelete {
         cancelBtn.setOnClickListener(v -> cancelled.set(true));
         progressDialog.show();
 
+        final int startVmId = activeVmIdentity;
         new Thread(() -> {
             int succeeded = 0;
+            int indeterminateCount = 0;
+            int cancelledCount = 0;
             List<ChatItem> failed = new ArrayList<>();
-            int total = targets.size();
-
-            for (int i = 0; i < total; i++) {
-                if (cancelled.get()) {
-                    for (int j = i; j < total; j++) failed.add(targets.get(j));
-                    break;
-                }
-                final int step = i + 1;
-                MAIN.post(() -> {
-                    progressText.setText(I18n.f(delete ? "Deleting %1$d of %2$d" : "Archiving %1$d of %2$d", step, total));
-                    bar.setProgress(step);
-                });
-
-                ChatItem item = targets.get(i);
-                OpOutcome outcome = invokeNativeOperation(vm, item, delete);
-                if (outcome == OpOutcome.SUCCESS) {
-                    succeeded++;
-                    synchronized (OBSERVED_ITEMS) {
-                        OBSERVED_ITEMS.remove(item.id);
+            try {
+                int total = targets.size();
+                for (int i = 0; i < total; i++) {
+                    if (cancelled.get() || activeVmIdentity != startVmId) {
+                        cancelledCount = total - i;
+                        break;
                     }
-                } else if (outcome == OpOutcome.INDETERMINATE) {
-                    for (int j = i; j < total; j++) failed.add(targets.get(j));
-                    break;
-                } else {
-                    failed.add(item);
+                    ChatItem item = targets.get(i);
+                    if (readBoolean(item.rawItem.getClass(), item.rawItem, "z")) {
+                        failed.add(item);
+                        continue;
+                    }
+                    final int step = i + 1;
+                    MAIN.post(() -> {
+                        progressText.setText(I18n.f(delete ? "Deleting %1$d of %2$d" : "Archiving %1$d of %2$d", step, total));
+                        bar.setProgress(step);
+                    });
+
+                    OpOutcome outcome = invokeNativeOperation(vm, item, delete);
+                    if (outcome == OpOutcome.SUCCESS) {
+                        succeeded++;
+                        synchronized (OBSERVED_ITEMS) {
+                            OBSERVED_ITEMS.remove(item.id);
+                        }
+                    } else if (outcome == OpOutcome.INDETERMINATE) {
+                        indeterminateCount++;
+                        cancelledCount = total - i - 1;
+                        break;
+                    } else {
+                        failed.add(item);
+                    }
                 }
+            } finally {
+                BATCH_RUNNING.set(false);
             }
-            BATCH_RUNNING.set(false);
 
             refreshSidebar(vm);
             final int okCount = succeeded;
             final int failCount = failed.size();
+            final int indetCount = indeterminateCount;
             final Set<String> failedIds = new LinkedHashSet<>();
             for (ChatItem f : failed) failedIds.add(f.id);
             MAIN.post(() -> {
@@ -550,7 +561,8 @@ public final class BulkChatDelete {
                 return OpOutcome.FAILED; // Kotlin Result$Failure
             }
             SidebarState state = isStillInSidebarState(vm, item.id);
-            return state == SidebarState.PRESENT ? OpOutcome.FAILED : OpOutcome.SUCCESS;
+            if (state == SidebarState.UNKNOWN) return OpOutcome.INDETERMINATE;
+            return state == SidebarState.ABSENT ? OpOutcome.SUCCESS : OpOutcome.FAILED;
         } catch (Throwable t) {
             logError("BulkChatDelete invokeNativeOperation", t);
             return OpOutcome.FAILED;

@@ -54,7 +54,7 @@ jobs:
       - name: Upload MPP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: chatgpt-custom-theme-v012-mpp
+          name: chatgpt-bulk-chat-delete-v013-mpp
           path: |
             ${{ steps.mpp.outputs.path }}
             mpp.sha256
