@@ -316,5 +316,7 @@
   "Unlocks every paid feature, with no trial timer.": "Desbloquea todas las funciones de pago sin límite de tiempo de prueba.",
   "Unlocks Doc Scanner premium features.": "Desbloquea las funciones premium de Doc Scanner.",
   "Removes extra buttons and prompts to keep the screens clean.": "Elimina botones y avisos adicionales para mantener las pantallas despejadas.",
-  "Lets you install a second copy of the app.": "Permite instalar una segunda copia de la aplicación."
+  "Lets you install a second copy of the app.": "Permite instalar una segunda copia de la aplicación.",
+  "Custom Theme (ChatGPT)": "Tema personalizado (ChatGPT)",
+  "To add the ones that are not applied, patch the app again in Morphe Manager with them ticked.": "Para añadir los parches que no se han aplicado, vuelve a parchear la aplicación en Morphe Manager seleccionándolos."
 }

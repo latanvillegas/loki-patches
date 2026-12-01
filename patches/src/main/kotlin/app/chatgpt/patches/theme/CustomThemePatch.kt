@@ -5,7 +5,10 @@
 
 package app.chatgpt.patches.theme
 
+import app.chatgpt.patches.extras.settingsRowPatch
 import app.chatgpt.patches.shared.Constants.COMPATIBILITY_CHATGPT
+import app.loki.patches.universal.menuFlagPatch
+import app.loki.patches.universal.menuPatch
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
@@ -51,6 +54,9 @@ val customThemePatch = bytecodePatch(
 ) {
     category("Declutter")
     compatibleWith(COMPATIBILITY_CHATGPT)
+    dependsOn(menuFlagPatch("app.loki.menu.customtheme"))
+    dependsOn(menuPatch)
+    dependsOn(settingsRowPatch)
 
     execute {
         val darkMethod = darkThemeBuilderFingerprint.method

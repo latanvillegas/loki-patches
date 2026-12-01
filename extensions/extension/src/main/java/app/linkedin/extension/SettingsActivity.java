@@ -964,8 +964,8 @@ public class SettingsActivity extends Activity {
             content.addView(none);
         }
         if ((statusFilter == 0 || statusFilter == 3) && count[ABSENT] > 0) {
-            TextView hint = label("To add the ones that are not applied, patch the app again in Morphe Manager "
-                    + "with them ticked.", 13, inkMuted, false);
+            TextView hint = label(tr("To add the ones that are not applied, patch the app again in Morphe Manager "
+                    + "with them ticked."), 13, inkMuted, false);
             hint.setPadding(dp(20), dp(6), dp(20), dp(16));
             content.addView(hint);
         }
@@ -1001,7 +1001,7 @@ public class SettingsActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(label(status.name, 16, status.state == ABSENT ? inkMuted : ink, true), weightOne());
+        top.addView(label(tr(status.name), 16, status.state == ABSENT ? inkMuted : ink, true), weightOne());
         TextView pill = label(tr(word), 12, tone, true);
         pill.setPadding(dp(10), dp(3), dp(10), dp(3));
         GradientDrawable shape = new GradientDrawable();
