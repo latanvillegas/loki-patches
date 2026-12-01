@@ -318,5 +318,13 @@
   "Removes extra buttons and prompts to keep the screens clean.": "Removes extra buttons and prompts to keep the screens clean.",
   "Lets you install a second copy of the app.": "Lets you install a second copy of the app.",
   "Custom Theme (ChatGPT)": "Custom Theme (ChatGPT)",
-  "To add the ones that are not applied, patch the app again in Morphe Manager with them ticked.": "To add the ones that are not applied, patch the app again in Morphe Manager with them ticked."
+  "To add the ones that are not applied, patch the app again in Morphe Manager with them ticked.": "To add the ones that are not applied, patch the app again in Morphe Manager with them ticked.",
+  "Bulk Chat Delete (ChatGPT)": "Bulk Chat Delete (ChatGPT)",
+  "Multi-select conversations": "Multi-select conversations",
+  "Select": "Select",
+  "Select all": "Select all",
+  "Delete selected": "Delete selected",
+  "Archive selected": "Archive selected",
+  "Deleting %1$d of %2$d": "Deleting %1$d of %2$d",
+  "This action permanently deletes the selected conversations.": "This action permanently deletes the selected conversations."
 }

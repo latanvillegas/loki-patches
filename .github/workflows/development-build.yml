@@ -9,6 +9,7 @@ on:
     branches:
       - feature/chatgpt-custom-theme
       - feature/custom-theme-es
+      - feature/bulk-chat-delete
 
 permissions:
   contents: read
@@ -17,7 +18,7 @@ permissions:
 jobs:
   build:
     name: Build Experimental MPP
-    if: github.ref == 'refs/heads/feature/chatgpt-custom-theme' || github.ref == 'refs/heads/feature/custom-theme-es'
+    if: github.ref == 'refs/heads/feature/chatgpt-custom-theme' || github.ref == 'refs/heads/feature/custom-theme-es' || github.ref == 'refs/heads/feature/bulk-chat-delete'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
