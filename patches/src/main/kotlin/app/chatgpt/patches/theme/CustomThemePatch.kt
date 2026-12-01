@@ -45,8 +45,8 @@ private val valdiPopoverSurfaceFingerprint = Fingerprint(
 
 @Suppress("unused")
 val customThemePatch = bytecodePatch(
-    name = "Custom Theme",
-    description = "Replaces ChatGPT's dark gray surfaces with the Midnight Blue theme without altering functionality.",
+    name = "Tema personalizado",
+    description = "Reemplaza las superficies gris oscuro de ChatGPT con el tema Midnight Blue sin alterar su funcionalidad.",
     default = false,
 ) {
     category("Declutter")

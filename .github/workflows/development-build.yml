@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - feature/chatgpt-custom-theme
+      - feature/custom-theme-es
 
 permissions:
   contents: read
@@ -16,7 +17,7 @@ permissions:
 jobs:
   build:
     name: Build Experimental MPP
-    if: github.ref == 'refs/heads/feature/chatgpt-custom-theme'
+    if: github.ref == 'refs/heads/feature/chatgpt-custom-theme' || github.ref == 'refs/heads/feature/custom-theme-es'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
