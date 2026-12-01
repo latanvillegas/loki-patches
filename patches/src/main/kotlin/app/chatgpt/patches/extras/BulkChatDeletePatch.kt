@@ -32,7 +32,7 @@ private val bulkSelectLabel = resourcePatch {
             }
             root.appendChild(document.createElement("string").apply {
                 setAttribute("name", "loki_bulk_select")
-                textContent = "Seleccionar"
+                textContent = "Select"
             })
         }
     }
@@ -85,19 +85,11 @@ val bulkChatDeletePatch = bytecodePatch(
         if (menuMethod.implementation == null) {
             throw PatchException("Bulk Chat Delete: HistoryContextMenu builder has no implementation")
         }
-        menuMethod.addInstructions(
-            0,
-            "invoke-static/range {p0 .. p1}, Lapp/loki/extension/BulkChatDelete;->menu(Ljava/lang/Object;Ljava/lang/Object;)V",
-        )
 
         val sidebarItemMethod = historySidebarItemFingerprint.method
         if (sidebarItemMethod.implementation == null) {
             throw PatchException("Bulk Chat Delete: HistorySidebarItem has no implementation")
         }
-        sidebarItemMethod.addInstructions(
-            0,
-            "invoke-static/range {p0 .. p0}, Lapp/loki/extension/BulkChatDelete;->observeSidebarItem(Ljava/lang/Object;)V",
-        )
 
         val vmInitMethod = historyViewModelInitFingerprint.method
         val vmInsns = vmInitMethod.implementation?.instructions
@@ -106,6 +98,15 @@ val bulkChatDeletePatch = bytecodePatch(
         if (returnIndex < 0) {
             throw PatchException("Bulk Chat Delete: HistoryViewModel.<init> missing return-void")
         }
+
+        menuMethod.addInstructions(
+            0,
+            "invoke-static/range {p0 .. p1}, Lapp/loki/extension/BulkChatDelete;->menu(Ljava/lang/Object;Ljava/lang/Object;)V",
+        )
+        sidebarItemMethod.addInstructions(
+            0,
+            "invoke-static/range {p0 .. p0}, Lapp/loki/extension/BulkChatDelete;->observeSidebarItem(Ljava/lang/Object;)V",
+        )
         vmInitMethod.addInstructions(
             returnIndex,
             "invoke-static/range {p0 .. p0}, Lapp/loki/extension/BulkChatDelete;->setViewModel(Ljava/lang/Object;)V",

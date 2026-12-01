@@ -64,6 +64,11 @@ public final class BulkChatDelete {
     private static final Map<String, ChatItem> OBSERVED_ITEMS = new LinkedHashMap<>();
     private static volatile WeakReference<Object> viewModelRef = new WeakReference<>(null);
     private static volatile Object menuIconCache;
+    private static volatile int activeVmIdentity = 0;
+    private static final AtomicBoolean BATCH_RUNNING = new AtomicBoolean(false);
+
+    private enum SidebarState { PRESENT, ABSENT, UNKNOWN }
+    private enum OpOutcome { SUCCESS, FAILED, INDETERMINATE }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
@@ -91,6 +96,11 @@ public final class BulkChatDelete {
     /** Called at the end of {@code y6v.<init>} to keep a reference to the active HistoryViewModel. */
     public static void setViewModel(Object vm) {
         if (vm != null) {
+            int id = System.identityHashCode(vm);
+            if (id != activeVmIdentity) {
+                synchronized (OBSERVED_ITEMS) { OBSERVED_ITEMS.clear(); }
+                activeVmIdentity = id;
+            }
             viewModelRef = new WeakReference<>(vm);
         }
     }
@@ -126,11 +136,10 @@ public final class BulkChatDelete {
             Activity activity = ChatGPTExport.currentActivity();
             if (activity == null) return;
             int label = activity.getResources().getIdentifier("loki_bulk_select", "string", activity.getPackageName());
-            if (label == 0) return;
-
             ClassLoader loader = builder.getClass().getClassLoader();
             Method add = findMenuBuilderMethod(loader, builder);
-            if (add == null) return;
+            LokiLog.debug(activity, "BulkChatDelete menu: switch=" + ChatGPTExtras.on(SWITCH_KEY) + ", label=" + label + ", add=" + (add != null));
+            if (label == 0 || add == null) return;
 
             final String initialId = readString(source.getClass(), source, "g");
             final Object dismissController = readField(source.getClass(), source, "c");
@@ -393,8 +402,13 @@ public final class BulkChatDelete {
     // ---------------------------------------------------------------- Sequential Native Engine
 
     private static void executeSequential(Activity activity, List<ChatItem> targets, boolean delete) {
+        if (!BATCH_RUNNING.compareAndSet(false, true)) {
+            Toast.makeText(activity, I18n.tr("A batch operation is already running."), Toast.LENGTH_SHORT).show();
+            return;
+        }
         Object vm = viewModelRef.get();
         if (vm == null) {
+            BATCH_RUNNING.set(false);
             Toast.makeText(activity, I18n.tr("Sidebar controller unavailable. Reopen the sidebar and try again."), Toast.LENGTH_LONG).show();
             return;
         }
@@ -455,16 +469,20 @@ public final class BulkChatDelete {
                 });
 
                 ChatItem item = targets.get(i);
-                boolean ok = invokeNativeOperation(vm, item, delete);
-                if (ok) {
+                OpOutcome outcome = invokeNativeOperation(vm, item, delete);
+                if (outcome == OpOutcome.SUCCESS) {
                     succeeded++;
                     synchronized (OBSERVED_ITEMS) {
                         OBSERVED_ITEMS.remove(item.id);
                     }
+                } else if (outcome == OpOutcome.INDETERMINATE) {
+                    for (int j = i; j < total; j++) failed.add(targets.get(j));
+                    break;
                 } else {
                     failed.add(item);
                 }
             }
+            BATCH_RUNNING.set(false);
 
             refreshSidebar(vm);
             final int okCount = succeeded;
@@ -484,7 +502,7 @@ public final class BulkChatDelete {
         }, "LokiBulkChatOps").start();
     }
 
-    private static boolean invokeNativeOperation(Object vm, ChatItem item, boolean delete) {
+    private static OpOutcome invokeNativeOperation(Object vm, ChatItem item, boolean delete) {
         try {
             ClassLoader loader = vm.getClass().getClassLoader();
             Class<?> sjd0Class = item.rawItem.getClass();
@@ -493,7 +511,7 @@ public final class BulkChatDelete {
             Class<?> iaxClass = Class.forName("iax", true, loader);
 
             Object coroutineContext = resolveCoroutineContext(vm, loader);
-            if (coroutineContext == null) return false;
+            if (coroutineContext == null) return OpOutcome.FAILED;
 
             Method targetMethod = vm.getClass().getDeclaredMethod(delete ? "R" : "M", sjd0Class, boolean.class, qiuClass);
             targetMethod.setAccessible(true);
@@ -525,39 +543,40 @@ public final class BulkChatDelete {
             }
 
             if (!latch.await(20, TimeUnit.SECONDS)) {
-                return false;
+                return OpOutcome.INDETERMINATE;
             }
             Object result = resumeResult.get();
             if (result != null && result.getClass().getName().equals("qm21")) {
-                return false; // Kotlin Result$Failure
+                return OpOutcome.FAILED; // Kotlin Result$Failure
             }
-            return !isStillInSidebarState(vm, item.id);
+            SidebarState state = isStillInSidebarState(vm, item.id);
+            return state == SidebarState.PRESENT ? OpOutcome.FAILED : OpOutcome.SUCCESS;
         } catch (Throwable t) {
             logError("BulkChatDelete invokeNativeOperation", t);
-            return false;
+            return OpOutcome.FAILED;
         }
     }
 
-    private static boolean isStillInSidebarState(Object vm, String id) {
+    private static SidebarState isStillInSidebarState(Object vm, String id) {
         try {
             Field stateFlowField = vm.getClass().getSuperclass().getDeclaredField("c");
             stateFlowField.setAccessible(true);
             Object stateFlow = stateFlowField.get(vm);
-            if (stateFlow == null) return false;
+            if (stateFlow == null) return SidebarState.UNKNOWN;
             Object state = stateFlow.getClass().getMethod("getValue").invoke(stateFlow);
-            if (state == null) return false;
+            if (state == null) return SidebarState.UNKNOWN;
             Field listField = state.getClass().getDeclaredField("i");
             listField.setAccessible(true);
             Object listObj = listField.get(state);
-            if (!(listObj instanceof List<?>)) return false;
+            if (!(listObj instanceof List<?>)) return SidebarState.UNKNOWN;
             for (Object entry : (List<?>) listObj) {
                 if (entry == null) continue;
                 String entryId = readString(entry.getClass(), entry, "a");
-                if (id.equals(entryId)) return true;
+                if (id.equals(entryId)) return SidebarState.PRESENT;
             }
-            return false;
+            return SidebarState.ABSENT;
         } catch (Throwable ignored) {
-            return false;
+            return SidebarState.UNKNOWN;
         }
     }
 
@@ -691,7 +710,7 @@ public final class BulkChatDelete {
             f.setAccessible(true);
             return f.getBoolean(obj);
         } catch (Throwable ignored) {
-            return false;
+            return true;
         }
     }
 

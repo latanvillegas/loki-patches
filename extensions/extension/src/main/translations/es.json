@@ -337,5 +337,6 @@
   "Sidebar controller unavailable. Reopen the sidebar and try again.": "Controlador de barra lateral no disponible. Vuelve a abrir la barra lateral e inténtalo de nuevo.",
   "Archiving %1$d of %2$d": "Archivando %1$d de %2$d",
   "Completed: %1$d processed.": "Completado: %1$d procesadas.",
-  "Completed: %1$d processed, %2$d failed.": "Completado: %1$d procesadas, %2$d fallidas."
+  "Completed: %1$d processed, %2$d failed.": "Completado: %1$d procesadas, %2$d fallidas.",
+  "A batch operation is already running.": "Ya hay una operación en lote en ejecución."
 }
