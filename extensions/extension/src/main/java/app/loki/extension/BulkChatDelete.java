@@ -21,7 +21,10 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -131,7 +134,15 @@ public final class BulkChatDelete {
     }
 
     private static LockState resolveLockState(Object sjd0) {
-        return sjd0 == null ? LockState.UNKNOWN : LockState.UNLOCKED;
+        if (sjd0 == null) return LockState.UNKNOWN;
+        try {
+            Field f = sjd0.getClass().getDeclaredField("o");
+            f.setAccessible(true);
+            return f.getBoolean(sjd0) ? LockState.LOCKED : LockState.UNLOCKED;
+        } catch (Throwable t) {
+            logError("BulkChatDelete resolveLockState", t);
+            return LockState.UNKNOWN;
+        }
     }
 
     /** Called inside {@code kjd0.invoke(LazyListScope)} to add "Select" to the conversation menu. */
@@ -233,6 +244,22 @@ public final class BulkChatDelete {
         countView.setPadding(0, dp(activity, 4), 0, dp(activity, 10));
         root.addView(countView);
 
+        EditText searchInput = new EditText(activity);
+        searchInput.setHint(I18n.tr("Search conversations"));
+        searchInput.setHintTextColor(theme.inkMuted);
+        searchInput.setTextColor(theme.ink);
+        searchInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        searchInput.setSingleLine(true);
+        searchInput.setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), dp(activity, 8));
+        GradientDrawable searchBg = new GradientDrawable();
+        searchBg.setColor(theme.surface);
+        searchBg.setCornerRadius(dp(activity, 10));
+        searchInput.setBackground(searchBg);
+        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        searchLp.bottomMargin = dp(activity, 8);
+        root.addView(searchInput, searchLp);
+
         // Top controls: Select All / Deselect All + Cancel
         LinearLayout topControls = new LinearLayout(activity);
         topControls.setOrientation(LinearLayout.HORIZONTAL);
@@ -279,6 +306,7 @@ public final class BulkChatDelete {
         }
 
         final List<CheckBox> checkBoxes = new ArrayList<>();
+        final List<View> rowViews = new ArrayList<>();
         final Runnable updateCounters = () -> {
             int n = selectedIds.size();
             countView.setText(I18n.f("%1$d selected", n));
@@ -342,6 +370,7 @@ public final class BulkChatDelete {
             row.setOnClickListener(v -> {
                 if (item.lockState == LockState.UNLOCKED) cb.setChecked(!cb.isChecked());
             });
+            rowViews.add(row);
             listLayout.addView(row, rowLp);
         }
 
@@ -385,6 +414,19 @@ public final class BulkChatDelete {
                 dialog.dismiss();
                 executeSequential(activity, targets, true);
             });
+        });
+
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                String q = s == null ? "" : s.toString().trim().toLowerCase();
+                for (int i = 0; i < checkBoxes.size(); i++) {
+                    ChatItem it = (ChatItem) checkBoxes.get(i).getTag();
+                    boolean match = q.isEmpty() || it.title.toLowerCase().contains(q);
+                    rowViews.get(i).setVisibility(match ? View.VISIBLE : View.GONE);
+                }
+            }
+            @Override public void afterTextChanged(Editable s) {}
         });
 
         dialog.show();
