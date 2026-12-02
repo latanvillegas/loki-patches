@@ -309,18 +309,26 @@ public final class BulkChatDelete {
         final List<View> rowViews = new ArrayList<>();
         final Runnable updateCounters = () -> {
             int n = selectedIds.size();
-            countView.setText(I18n.f("%1$d selected", n));
+            int visibleSelected = 0;
             boolean anyUnlocked = false;
             boolean allUnlockedSelected = true;
-            for (ChatItem it : items) {
+            for (int i = 0; i < checkBoxes.size(); i++) {
+                if (rowViews.get(i).getVisibility() != View.VISIBLE) continue;
+                ChatItem it = (ChatItem) checkBoxes.get(i).getTag();
+                if (selectedIds.contains(it.id)) {
+                    visibleSelected++;
+                }
                 if (it.lockState == LockState.UNLOCKED) {
                     anyUnlocked = true;
                     if (!selectedIds.contains(it.id)) {
                         allUnlockedSelected = false;
-                        break;
                     }
                 }
             }
+            int hiddenSelected = n - visibleSelected;
+            countView.setText(hiddenSelected > 0
+                    ? I18n.f("%1$d selected (%2$d hidden)", n, hiddenSelected)
+                    : I18n.f("%1$d selected", n));
             selectAllBtn.setText(I18n.tr(anyUnlocked && allUnlockedSelected ? "Deselect all" : "Select all"));
             deleteBtn.setEnabled(n > 0);
             archiveBtn.setEnabled(n > 0);
@@ -377,17 +385,29 @@ public final class BulkChatDelete {
         updateCounters.run();
 
         selectAllBtn.setOnClickListener(v -> {
+            boolean anyUnlocked = false;
             boolean allSelected = true;
-            for (ChatItem it : items) {
-                if (it.lockState == LockState.UNLOCKED && !selectedIds.contains(it.id)) {
-                    allSelected = false;
-                    break;
+            for (int i = 0; i < checkBoxes.size(); i++) {
+                if (rowViews.get(i).getVisibility() != View.VISIBLE) continue;
+                ChatItem it = (ChatItem) checkBoxes.get(i).getTag();
+                if (it.lockState == LockState.UNLOCKED) {
+                    anyUnlocked = true;
+                    if (!selectedIds.contains(it.id)) {
+                        allSelected = false;
+                        break;
+                    }
                 }
             }
-            if (allSelected) {
-                selectedIds.clear();
+            if (anyUnlocked && allSelected) {
+                for (int i = 0; i < checkBoxes.size(); i++) {
+                    if (rowViews.get(i).getVisibility() != View.VISIBLE) continue;
+                    ChatItem it = (ChatItem) checkBoxes.get(i).getTag();
+                    if (it.lockState == LockState.UNLOCKED) selectedIds.remove(it.id);
+                }
             } else {
-                for (ChatItem it : items) {
+                for (int i = 0; i < checkBoxes.size(); i++) {
+                    if (rowViews.get(i).getVisibility() != View.VISIBLE) continue;
+                    ChatItem it = (ChatItem) checkBoxes.get(i).getTag();
                     if (it.lockState == LockState.UNLOCKED) selectedIds.add(it.id);
                 }
             }
@@ -425,6 +445,7 @@ public final class BulkChatDelete {
                     boolean match = q.isEmpty() || it.title.toLowerCase().contains(q);
                     rowViews.get(i).setVisibility(match ? View.VISIBLE : View.GONE);
                 }
+                updateCounters.run();
             }
             @Override public void afterTextChanged(Editable s) {}
         });
@@ -580,15 +601,18 @@ public final class BulkChatDelete {
             refreshSidebar(vm);
             final int okCount = succeeded;
             final int failCount = failed.size();
+            final int cancelCount = cancelledCount;
             final int indetCount = indeterminateCount;
             final Set<String> failedIds = new LinkedHashSet<>();
             for (ChatItem f : failed) failedIds.add(f.id);
             MAIN.post(() -> {
                 if (progressDialog.isShowing()) progressDialog.dismiss();
-                String msg = failCount == 0
-                        ? I18n.f("Completed: %1$d processed.", okCount)
-                        : I18n.f("Completed: %1$d processed, %2$d failed.", okCount, failCount);
-                Toast.makeText(activity, msg, Toast.LENGTH_LONG).show();
+                StringBuilder sb = new StringBuilder(I18n.f("Completed: %1$d processed", okCount));
+                if (failCount > 0) sb.append(", ").append(I18n.f("%1$d failed", failCount));
+                if (cancelCount > 0) sb.append(", ").append(I18n.f("%1$d cancelled", cancelCount));
+                if (indetCount > 0) sb.append(", ").append(I18n.f("%1$d indeterminate", indetCount));
+                sb.append(".");
+                Toast.makeText(activity, sb.toString(), Toast.LENGTH_LONG).show();
                 if (!failedIds.isEmpty()) {
                     showMultiSelectDialog(activity, null, failedIds);
                 }
@@ -671,31 +695,6 @@ public final class BulkChatDelete {
         } catch (Throwable t) {
             logError("BulkChatDelete refreshSidebar", t);
         }
-    }
-
-    private static Object resolveCoroutineContext(Object vm, ClassLoader loader) {
-        try {
-            Field wawField = vm.getClass().getDeclaredField("h");
-            wawField.setAccessible(true);
-            Object waw = wawField.get(vm);
-            if (waw != null) {
-                Field scopeField = waw.getClass().getDeclaredField("g");
-                scopeField.setAccessible(true);
-                Object scope = scopeField.get(waw);
-                if (scope != null) {
-                    return scope.getClass().getMethod("getCoroutineContext").invoke(scope);
-                }
-            }
-        } catch (Throwable t) {
-            logError("BulkChatDelete coroutineContext", t);
-        }
-        return null;
-    }
-
-    private static Object resolveSuspendedSentinel(ClassLoader loader) throws Exception {
-        Field f = Class.forName("bbx", true, loader).getDeclaredField("a");
-        f.setAccessible(true);
-        return f.get(null);
     }
 
     // ---------------------------------------------------------------- Helpers

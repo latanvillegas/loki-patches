@@ -340,5 +340,10 @@
   "Completed: %1$d processed, %2$d failed.": "Completado: %1$d procesadas, %2$d fallidas.",
   "A batch operation is already running.": "Ya hay una operación en lote en ejecución.",
   "State unavailable": "Estado no disponible",
-  "Search conversations": "Buscar conversaciones"
+  "Search conversations": "Buscar conversaciones",
+  "%1$d selected (%2$d hidden)": "%1$d seleccionadas (%2$d ocultas)",
+  "Completed: %1$d processed": "Completado: %1$d procesadas",
+  "%1$d failed": "%1$d fallidas",
+  "%1$d cancelled": "%1$d canceladas",
+  "%1$d indeterminate": "%1$d indeterminadas"
 }

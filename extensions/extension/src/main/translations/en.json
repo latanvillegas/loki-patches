@@ -340,5 +340,10 @@
   "Completed: %1$d processed, %2$d failed.": "Completed: %1$d processed, %2$d failed.",
   "A batch operation is already running.": "A batch operation is already running.",
   "State unavailable": "State unavailable",
-  "Search conversations": "Search conversations"
+  "Search conversations": "Search conversations",
+  "%1$d selected (%2$d hidden)": "%1$d selected (%2$d hidden)",
+  "Completed: %1$d processed": "Completed: %1$d processed",
+  "%1$d failed": "%1$d failed",
+  "%1$d cancelled": "%1$d cancelled",
+  "%1$d indeterminate": "%1$d indeterminate"
 }
