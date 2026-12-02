@@ -42,7 +42,7 @@ private val historyContextMenuBuilderFingerprint = Fingerprint(
     returnType = "Ljava/lang/Object;",
     parameters = listOf("Ljava/lang/Object;"),
     custom = match@{ method, classDef ->
-        if (method.name != "invoke" || classDef.fields.count() != 15) return@match false
+        if (classDef.type != "Lkjd0;" || method.name != "invoke") return@match false
         val literals = method.implementation?.instructions
             ?.mapNotNull { (it as? WideLiteralInstruction)?.wideLiteral }?.toSet() ?: return@match false
         REMOVE_FROM_PROJECT in literals && ARCHIVE_CHAT in literals && FIND_IN_CHAT !in literals
@@ -50,17 +50,20 @@ private val historyContextMenuBuilderFingerprint = Fingerprint(
 )
 
 private val historySidebarItemFingerprint = Fingerprint(
-    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC, AccessFlags.FINAL),
     returnType = "V",
-    strings = listOf("HistorySidebarItem"),
-    custom = match@{ method, _ ->
-        method.parameterTypes.size == 14
+    custom = match@{ method, classDef ->
+        classDef.type == "Ljzc;" &&
+            method.name == "l" &&
+            method.parameterTypes.size == 14 &&
+            method.parameterTypes[0].toString() == "Lsjd0;"
     },
 )
 
 private val historyViewModelInitFingerprint = Fingerprint(
     custom = match@{ method, classDef ->
-        method.name == "<init>" &&
+        classDef.type == "Ly6v;" &&
+            method.name == "<init>" &&
             method.parameterTypes.size == 14 &&
             classDef.methods.any { m -> m.name == "R" && m.parameterTypes.size == 3 && m.returnType == "Ljava/lang/Object;" } &&
             classDef.methods.any { m -> m.name == "M" && m.parameterTypes.size == 3 && m.returnType == "Ljava/lang/Object;" }
