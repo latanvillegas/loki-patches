@@ -433,17 +433,53 @@ public final class BulkChatDelete {
     }
 
     private static void showDeleteConfirmation(Activity activity, Theme theme, List<ChatItem> targets, Runnable onConfirm) {
+        int pad = dp(activity, 20);
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, pad, pad, pad);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(theme.background);
+        bg.setCornerRadius(dp(activity, 20));
+        bg.setStroke(dp(activity, 1), theme.border);
+        box.setBackground(bg);
+
+        TextView title = new TextView(activity);
+        title.setText(I18n.f("Delete %1$d conversations?", targets.size()));
+        title.setTextColor(theme.ink);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+        box.addView(title);
+
+        TextView msg = new TextView(activity);
+        msg.setText(I18n.tr("This action permanently deletes the selected conversations."));
+        msg.setTextColor(theme.inkMuted);
+        msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        msg.setPadding(0, dp(activity, 10), 0, dp(activity, 18));
+        box.addView(msg);
+
+        LinearLayout buttons = new LinearLayout(activity);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        Button cancelBtn = styledButton(activity, I18n.tr("Cancel"), theme.panel, theme.ink);
+        Button deleteBtn = styledButton(activity, I18n.tr("Delete"), 0xFFB91C1C, 0xFFFFFFFF);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.rightMargin = dp(activity, 8);
+        buttons.addView(cancelBtn, lp);
+        buttons.addView(deleteBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        box.addView(buttons);
+
         AlertDialog confirm = new AlertDialog.Builder(activity)
-                .setTitle(I18n.f("Delete %1$d conversations?", targets.size()))
-                .setMessage(I18n.tr("This action permanently deletes the selected conversations."))
-                .setNegativeButton(I18n.tr("Cancel"), null)
-                .setPositiveButton(I18n.tr("Delete"), (d, w) -> onConfirm.run())
+                .setView(box)
+                .setCancelable(true)
                 .create();
+        if (confirm.getWindow() != null) {
+            confirm.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        }
+        cancelBtn.setOnClickListener(v -> confirm.dismiss());
+        deleteBtn.setOnClickListener(v -> {
+            confirm.dismiss();
+            onConfirm.run();
+        });
         confirm.show();
-        Button pos = confirm.getButton(AlertDialog.BUTTON_POSITIVE);
-        if (pos != null) pos.setTextColor(0xFFEF4444);
-        Button neg = confirm.getButton(AlertDialog.BUTTON_NEGATIVE);
-        if (neg != null) neg.setTextColor(theme.accent);
     }
 
     // ---------------------------------------------------------------- Sequential Native Engine
@@ -564,52 +600,40 @@ public final class BulkChatDelete {
         try {
             ClassLoader loader = vm.getClass().getClassLoader();
             Class<?> sjd0Class = item.rawItem.getClass();
-            Class<?> qiuClass = Class.forName("qiu", true, loader);
-            Class<?> oiuClass = Class.forName("oiu", true, loader);
-            Class<?> iaxClass = Class.forName("iax", true, loader);
+            Class<?> intentBase = Class.forName("l2h0", true, loader);
+            Class<?> intentClass = Class.forName(delete ? "f7v" : "e7v", true, loader);
+            Constructor<?> ctor = intentClass.getDeclaredConstructor(sjd0Class, boolean.class);
+            ctor.setAccessible(true);
+            Object intent = ctor.newInstance(item.rawItem, false);
 
-            Object coroutineContext = resolveCoroutineContext(vm, loader);
-            if (coroutineContext == null) return OpOutcome.FAILED;
-
-            Method targetMethod = vm.getClass().getDeclaredMethod(delete ? "R" : "M", sjd0Class, boolean.class, qiuClass);
-            targetMethod.setAccessible(true);
-
-            CountDownLatch latch = new CountDownLatch(1);
-            AtomicReference<Object> resumeResult = new AtomicReference<>();
-            Object completionProxy = Proxy.newProxyInstance(loader, new Class<?>[] {oiuClass}, (proxy, method, args) -> {
-                String name = method.getName();
-                if ("getContext".equals(name)) {
-                    return coroutineContext;
+            Method processIntent = vm.getClass().getMethod("G", intentBase);
+            AtomicReference<Throwable> dispatchError = new AtomicReference<>();
+            CountDownLatch dispatched = new CountDownLatch(1);
+            MAIN.post(() -> {
+                try {
+                    processIntent.invoke(vm, intent);
+                } catch (Throwable t) {
+                    dispatchError.set(t);
+                } finally {
+                    dispatched.countDown();
                 }
-                if ("resumeWith".equals(name)) {
-                    resumeResult.set(args != null && args.length > 0 ? args[0] : null);
-                    latch.countDown();
-                    return null;
-                }
-                return defaultObjectMethod(proxy, method, args);
             });
-
-            Constructor<?> qiuCtor = qiuClass.getDeclaredConstructor(oiuClass, iaxClass);
-            qiuCtor.setAccessible(true);
-            Object cont = qiuCtor.newInstance(completionProxy, coroutineContext);
-
-            Object directResult = targetMethod.invoke(vm, item.rawItem, false, cont);
-            Object suspendedSentinel = resolveSuspendedSentinel(loader);
-            if (directResult != suspendedSentinel) {
-                resumeResult.set(directResult);
-                latch.countDown();
-            }
-
-            if (!latch.await(20, TimeUnit.SECONDS)) {
+            if (!dispatched.await(5, TimeUnit.SECONDS)) {
                 return OpOutcome.INDETERMINATE;
             }
-            Object result = resumeResult.get();
-            if (result != null && result.getClass().getName().equals("qm21")) {
-                return OpOutcome.FAILED; // Kotlin Result$Failure
+            if (dispatchError.get() != null) {
+                logError("BulkChatDelete dispatch", dispatchError.get());
+                return OpOutcome.FAILED;
             }
-            SidebarState state = isStillInSidebarState(vm, item.id);
-            if (state == SidebarState.UNKNOWN) return OpOutcome.INDETERMINATE;
-            return state == SidebarState.ABSENT ? OpOutcome.SUCCESS : OpOutcome.FAILED;
+
+            long deadline = System.currentTimeMillis() + 15000L;
+            while (System.currentTimeMillis() < deadline) {
+                SidebarState state = isStillInSidebarState(vm, item.id);
+                if (state == SidebarState.ABSENT) return OpOutcome.SUCCESS;
+                if (state == SidebarState.UNKNOWN) return OpOutcome.INDETERMINATE;
+                Thread.sleep(150L);
+            }
+            return OpOutcome.INDETERMINATE;
         } catch (Throwable t) {
             logError("BulkChatDelete invokeNativeOperation", t);
             return OpOutcome.FAILED;
