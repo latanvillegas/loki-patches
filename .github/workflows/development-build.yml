@@ -10,6 +10,7 @@ on:
       - feature/chatgpt-custom-theme
       - feature/custom-theme-es
       - feature/bulk-chat-delete
+      - feature/sidebar-amoled
 
 permissions:
   contents: read
@@ -18,7 +19,7 @@ permissions:
 jobs:
   build:
     name: Build Experimental MPP
-    if: github.ref == 'refs/heads/feature/chatgpt-custom-theme' || github.ref == 'refs/heads/feature/custom-theme-es' || github.ref == 'refs/heads/feature/bulk-chat-delete'
+    if: github.ref == 'refs/heads/feature/chatgpt-custom-theme' || github.ref == 'refs/heads/feature/custom-theme-es' || github.ref == 'refs/heads/feature/bulk-chat-delete' || github.ref == 'refs/heads/feature/sidebar-amoled'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -54,7 +55,7 @@ jobs:
       - name: Upload MPP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: chatgpt-bulk-chat-delete-v100-rc1-mpp
+          name: ${{ github.ref == 'refs/heads/feature/sidebar-amoled' && 'chatgpt-sidebar-amoled-v001-mpp' || 'chatgpt-bulk-chat-delete-v100-rc1-mpp' }}
           path: |
             ${{ steps.mpp.outputs.path }}
             mpp.sha256

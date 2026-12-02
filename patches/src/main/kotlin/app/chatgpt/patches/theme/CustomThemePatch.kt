@@ -10,12 +10,18 @@ import app.chatgpt.patches.shared.Constants.COMPATIBILITY_CHATGPT
 import app.loki.patches.universal.menuFlagPatch
 import app.loki.patches.universal.menuPatch
 import app.morphe.patcher.Fingerprint
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.bytecodePatch
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction31i
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction51l
@@ -35,6 +41,71 @@ private val darkThemeBuilderFingerprint = Fingerprint(
         classDef.type == "Lbxd1;" && method.name == "G"
     },
 )
+
+// This is the actual sidebar Surface, not the shared theme token. Keep other consumers intact.
+private val sidebarContainerFingerprint = Fingerprint(
+    returnType = "V",
+    parameters = listOf(
+        "Lb571;", "I", "Z", "Z", "Z", "Lkur;", "Lfep0;", "Ljava/lang/String;",
+        "Ljava/lang/String;", "Lkotlin/jvm/functions/Function2;", "Lx6s;", "I",
+    ),
+    custom = { method, classDef -> classDef.type == "Lr471;" && method.name == "b" },
+)
+
+private fun Instruction.isField(owner: String, name: String, type: String): Boolean {
+    val ref = (this as? ReferenceInstruction)?.reference as? FieldReference ?: return false
+    return ref.definingClass == owner && ref.name == name && ref.type == type
+}
+
+private fun Instruction.isMethod(owner: String, name: String, result: String, vararg params: String): Boolean {
+    val ref = (this as? ReferenceInstruction)?.reference as? MethodReference ?: return false
+    return ref.definingClass == owner && ref.name == name && ref.returnType == result &&
+        ref.parameterTypes.map { it.toString() } == params.toList()
+}
+
+// Require the specific theme-load chain, the saved wide color, and its Surface consumer.
+// The transparent path never passes through this injection.
+private fun sidebarColorLoad(code: List<Instruction>): Int {
+    val targets = (4 until code.size).filter { i ->
+        val current = code[i] as? TwoRegisterInstruction ?: return@filter false
+        val parent = code[i - 1] as? TwoRegisterInstruction ?: return@filter false
+        val result = code[i - 2] as? OneRegisterInstruction ?: return@filter false
+        current.opcode == Opcode.IGET_WIDE &&
+            current.registerA == 4 && current.registerB == 0 &&
+            code[i].isField("Lfcr;", "c", "J") &&
+            parent.opcode == Opcode.IGET_OBJECT &&
+            parent.registerA == 0 && parent.registerB == 0 &&
+            code[i - 1].isField("Lwdr;", "c", "Lfcr;") &&
+            result.opcode == Opcode.MOVE_RESULT_OBJECT && result.registerA == 0 &&
+            code[i - 3].opcode == Opcode.INVOKE_STATIC &&
+            code[i - 3].isMethod("Lpka1;", "w", "Lwdr;", "Lx6s;")
+    }
+    if (targets.size != 1) {
+        throw PatchException("Custom Theme: expected one sidebar background token load, found ${targets.size}")
+    }
+    val target = targets.single()
+    val savesColor = (maxOf(0, target - 80) until target).any { i ->
+        val insn = code[i] as? TwoRegisterInstruction
+        insn != null && insn.opcode == Opcode.MOVE_WIDE_FROM16 &&
+            insn.registerA == 16 && insn.registerB == 4
+    }
+    val surfaceCalls = (target + 1 until minOf(code.size, target + 160)).filter { i ->
+        code[i].opcode == Opcode.INVOKE_STATIC_RANGE &&
+            code[i].isMethod("Lz8t;", "e", "V", "Lfep0;", "Lh061;", "J", "J",
+                "F", "F", "Li7b;", "Lkotlin/jvm/functions/Function0;", "Z", "Lkur;", "Lx6s;", "I", "I")
+    }
+    if (!savesColor || surfaceCalls.size != 1) {
+        throw PatchException("Custom Theme: sidebar Surface data-flow anchors changed")
+    }
+    val surfaceCall = surfaceCalls.single()
+    val restoresColor = (target + 1 until surfaceCall).any { i ->
+        val insn = code[i] as? TwoRegisterInstruction
+        insn != null && insn.opcode == Opcode.MOVE_WIDE_FROM16 &&
+            insn.registerA == 2 && insn.registerB == 16
+    }
+    if (!restoresColor) throw PatchException("Custom Theme: sidebar Surface color argument changed")
+    return target
+}
 
 private val valdiPopoverSurfaceFingerprint = Fingerprint(
     accessFlags = listOf(AccessFlags.PRIVATE, AccessFlags.FINAL),
@@ -101,11 +172,24 @@ val customThemePatch = bytecodePatch(
             )
         }
 
+        val sidebarMethod = sidebarContainerFingerprint.method
+        val sidebarInsns = sidebarMethod.implementation?.instructions?.toList()
+            ?: throw PatchException("Custom Theme: sidebar container has no implementation")
+        val sidebarTarget = sidebarColorLoad(sidebarInsns)
+
         for ((index, smali) in darkTargets) {
             darkMethod.replaceInstruction(index, smali)
         }
         for ((index, smali) in popoverTargets) {
             popoverMethod.replaceInstruction(index, smali)
         }
+        // sRGB Compose Color is ARGB in the high 32 bits. No shared field is written.
+        sidebarMethod.addInstructions(
+            sidebarTarget + 1,
+            """
+                invoke-static/range {v4 .. v5}, Lapp/loki/extension/ChatGPTExtras;->sidebarAmoledColor(J)J
+                move-result-wide v4
+            """.trimIndent(),
+        )
     }
 }

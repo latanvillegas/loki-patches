@@ -28,6 +28,14 @@ public final class ChatGPTExtras {
     private static final String ROW_KEY = "loki_patches";
     private static final String ROW_URL = "loki://patches";
 
+    /**
+     * Only called by the sidebar Surface hook. Compose sRGB colors carry ARGB in the high 32 bits.
+     * Preserve every other value, including light theme, transparency and alternate palettes.
+     */
+    public static long sidebarAmoledColor(long color) {
+        return color == 0xFF0B122000000000L ? 0xFF00000000000000L : color;
+    }
+
     // ---------------------------------------------------------------- Settings row
 
     /** Adds a separate "Loki Patches" card to ChatGPT's Settings, right below the Account card. */
