@@ -345,5 +345,9 @@
   "Completed: %1$d processed": "Completed: %1$d processed",
   "%1$d failed": "%1$d failed",
   "%1$d cancelled": "%1$d cancelled",
-  "%1$d indeterminate": "%1$d indeterminate"
+  "%1$d indeterminate": "%1$d indeterminate",
+  "Color palette": "Color palette",
+  "Palette changes": "Palette changes",
+  "Restart ChatGPT to apply the selected palette.": "Restart ChatGPT to apply the selected palette.",
+  "Could not save the color palette.": "Could not save the color palette."
 }

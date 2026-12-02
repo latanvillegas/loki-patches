@@ -857,7 +857,9 @@ public final class BulkChatDelete {
                 return new Theme(0xFFFFFFFF, 0xFFF3F3F3, 0xFFE8E8E8, 0xFFD4D4D4, 0xFF0D0D0D, 0xFF5D5D5D, accent);
             }
             if (customTheme) {
-                return new Theme(0xFF000000, 0xFF0B1220, 0xFF111E30, 0xFF20334D, 0xFFE8E8E8, 0xFF94A3B8, accent);
+                return new Theme(0xFF000000, ChatGPTPalettes.color(0xFF0B1220),
+                        ChatGPTPalettes.color(0xFF111E30), ChatGPTPalettes.color(0xFF20334D),
+                        0xFFE8E8E8, 0xFF94A3B8, accent);
             }
             return new Theme(0xFF212121, 0xFF303030, 0xFF3A3A3A, 0xFF414141, 0xFFECECEC, 0xFFAFAFAF, accent);
         }

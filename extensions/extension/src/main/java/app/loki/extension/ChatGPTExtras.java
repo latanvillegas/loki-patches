@@ -33,7 +33,7 @@ public final class ChatGPTExtras {
      * Preserve every other value, including light theme, transparency and alternate palettes.
      */
     public static long sidebarAmoledColor(long color) {
-        return color == 0xFF0B122000000000L ? 0xFF00000000000000L : color;
+        return ChatGPTPalettes.sidebarColor(color);
     }
 
     // ---------------------------------------------------------------- Settings row

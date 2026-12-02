@@ -44,6 +44,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 import app.loki.extension.LokiLog;
+import app.loki.extension.ChatGPTPalettes;
 import app.loki.extension.LokiPrefs;
 import app.loki.extension.MenuInfo;
 import app.loki.extension.SplitwiseFeatures;
@@ -1541,6 +1542,60 @@ public class SettingsActivity extends Activity {
                     refresh();
                 })
                 .show());
+    }
+
+    /** ChatGPT: one saved palette, with five swatches including the invariant AMOLED black. */
+    void pickChatGPTPalette() {
+        int current = ChatGPTPalettes.selected(this);
+        ScrollView choices = new ScrollView(this);
+        LinearLayout list = column();
+        list.setPadding(dp(16), dp(4), dp(16), dp(8));
+        choices.addView(list);
+        AlertDialog dialog = ask("Color palette").setView(choices).create();
+        for (int i = 0; i < ChatGPTPalettes.count(); i++) {
+            final int index = i;
+            LinearLayout row = column();
+            row.setPadding(dp(10), dp(8), dp(10), dp(8));
+            row.setBackground(ripple(false));
+            android.widget.RadioButton radio = new android.widget.RadioButton(this);
+            radio.setText(ChatGPTPalettes.name(i));
+            radio.setTextColor(ink);
+            radio.setChecked(i == current);
+            radio.setButtonTintList(new ColorStateList(
+                    new int[][] {{android.R.attr.state_checked}, {}}, new int[] {accent, inkMuted}));
+            row.addView(radio, wide());
+            LinearLayout swatches = stripPlain(8, 2, 8, 4);
+            int[] colors = ChatGPTPalettes.colors(i);
+            int[] preview = {0xFF000000, colors[0], colors[1], colors[2], colors[3]};
+            for (int color : preview) {
+                View swatch = new View(this);
+                GradientDrawable bg = rounded(color, 6);
+                bg.setStroke(dp(1), divider);
+                swatch.setBackground(bg);
+                swatch.setContentDescription(String.format(Locale.ROOT, "#%06X", color & 0xFFFFFF));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(26), 1f);
+                lp.setMargins(dp(2), 0, dp(2), 0);
+                swatches.addView(swatch, lp);
+            }
+            row.addView(swatches, wide());
+            View.OnClickListener choose = v -> {
+                if (index != current) {
+                    if (!ChatGPTPalettes.select(this, index)) {
+                        toast("Could not save the color palette.");
+                        radio.setChecked(false);
+                        return;
+                    }
+                    refresh();
+                    showRestartBanner();
+                }
+                dialog.dismiss();
+            };
+            row.setOnClickListener(choose);
+            radio.setOnClickListener(choose);
+            list.addView(row, wide());
+        }
+        dialog.show();
+        tinted(dialog);
     }
 
     /** Gboard: how many recent clips the clipboard keeps showing. */

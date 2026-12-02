@@ -135,14 +135,14 @@ val customThemePatch = bytecodePatch(
             ?: throw PatchException("Custom Theme: Lbxd1;->G(La9r;)Lwdr; has no implementation")
 
         val foundCounts = mutableMapOf<Long, Int>()
-        val darkTargets = mutableListOf<Pair<Int, String>>()
+        val darkTargets = mutableListOf<Triple<Int, String, Int>>()
         for ((index, insn) in darkInsns.withIndex()) {
             if (insn !is Instruction51l || insn.opcode != Opcode.CONST_WIDE) continue
             val literal = insn.wideLiteral
             val replacement = MIDNIGHT_BLUE_COMPOSE_MAP[literal] ?: continue
             foundCounts[literal] = (foundCounts[literal] ?: 0) + 1
             val reg = (insn as OneRegisterInstruction).registerA
-            darkTargets.add(index to "const-wide v$reg, 0x${replacement.toString(16)}L")
+            darkTargets.add(Triple(index, "const-wide v$reg, 0x${replacement.toString(16)}L", reg))
         }
 
         for (expected in MIDNIGHT_BLUE_COMPOSE_MAP.keys) {
@@ -158,12 +158,12 @@ val customThemePatch = bytecodePatch(
         val popoverInsns = popoverMethod.implementation?.instructions
             ?: throw PatchException("Custom Theme: DILPopoverSheetView.resolveSurfaceColor has no implementation")
 
-        val popoverTargets = mutableListOf<Pair<Int, String>>()
+        val popoverTargets = mutableListOf<Triple<Int, String, Int>>()
         for ((index, insn) in popoverInsns.withIndex()) {
             if (insn !is Instruction31i || insn.opcode != Opcode.CONST) continue
             if (insn.narrowLiteral == 0xFF212121.toInt()) {
                 val reg = (insn as OneRegisterInstruction).registerA
-                popoverTargets.add(index to "const v$reg, 0xFF0B1220")
+                popoverTargets.add(Triple(index, "const v$reg, 0xFF0B1220", reg))
             }
         }
         if (popoverTargets.size != 1) {
@@ -177,11 +177,26 @@ val customThemePatch = bytecodePatch(
             ?: throw PatchException("Custom Theme: sidebar container has no implementation")
         val sidebarTarget = sidebarColorLoad(sidebarInsns)
 
-        for ((index, smali) in darkTargets) {
+        // Insert from the end so previously validated instruction indices remain valid.
+        for ((index, smali, reg) in darkTargets.sortedByDescending { it.first }) {
             darkMethod.replaceInstruction(index, smali)
+            darkMethod.addInstructions(
+                index + 1,
+                """
+                    invoke-static/range {v$reg .. v${reg + 1}}, Lapp/loki/extension/ChatGPTPalettes;->builderColor(J)J
+                    move-result-wide v$reg
+                """.trimIndent(),
+            )
         }
-        for ((index, smali) in popoverTargets) {
+        for ((index, smali, reg) in popoverTargets) {
             popoverMethod.replaceInstruction(index, smali)
+            popoverMethod.addInstructions(
+                index + 1,
+                """
+                    invoke-static/range {v$reg .. v$reg}, Lapp/loki/extension/ChatGPTPalettes;->color(I)I
+                    move-result v$reg
+                """.trimIndent(),
+            )
         }
         // sRGB Compose Color is ARGB in the high 32 bits. No shared field is written.
         sidebarMethod.addInstructions(

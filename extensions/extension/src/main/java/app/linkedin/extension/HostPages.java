@@ -8,6 +8,7 @@ package app.linkedin.extension;
 import android.content.Context;
 
 import app.loki.extension.LokiSwitches;
+import app.loki.extension.ChatGPTPalettes;
 import app.loki.extension.MenuInfo;
 import app.loki.extension.SplitwiseFeatures;
 
@@ -45,6 +46,16 @@ final class HostPages {
         if (chatgpt) {
             for (SettingsActivity.Page page : new SettingsActivity.Page[] {chatgptPrivacy(context), chatgptChats(context)}) {
                 if (page != null) pages.add(page);
+            }
+            if (on(context, "app.loki.menu.customtheme") && context instanceof SettingsActivity) {
+                SettingsActivity activity = (SettingsActivity) context;
+                SettingsActivity.Page appearance = new SettingsActivity.Page("Appearance", IconDrawable.PALETTE);
+                appearance.shown("Color palette",
+                        () -> ChatGPTPalettes.name(ChatGPTPalettes.selected(context)),
+                        activity::pickChatGPTPalette, SettingsActivity.YES);
+                appearance.info("AMOLED black", () -> "#000000");
+                appearance.info("Palette changes", () -> "Restart ChatGPT to apply the selected palette.");
+                pages.add(appearance);
             }
         }
         if (gboard) {
