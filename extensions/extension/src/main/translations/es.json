@@ -338,5 +338,6 @@
   "Archiving %1$d of %2$d": "Archivando %1$d de %2$d",
   "Completed: %1$d processed.": "Completado: %1$d procesadas.",
   "Completed: %1$d processed, %2$d failed.": "Completado: %1$d procesadas, %2$d fallidas.",
-  "A batch operation is already running.": "Ya hay una operación en lote en ejecución."
+  "A batch operation is already running.": "Ya hay una operación en lote en ejecución.",
+  "State unavailable": "Estado no disponible"
 }

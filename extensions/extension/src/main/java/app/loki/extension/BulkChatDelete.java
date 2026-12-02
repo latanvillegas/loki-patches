@@ -69,6 +69,7 @@ public final class BulkChatDelete {
 
     private enum SidebarState { PRESENT, ABSENT, UNKNOWN }
     private enum OpOutcome { SUCCESS, FAILED, INDETERMINATE }
+    private enum LockState { LOCKED, UNLOCKED, UNKNOWN }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
@@ -80,14 +81,14 @@ public final class BulkChatDelete {
         final String key;
         final String title;
         final Object rawItem;
-        final boolean locked;
+        final LockState lockState;
 
-        ChatItem(String id, String key, String title, Object rawItem, boolean locked) {
+        ChatItem(String id, String key, String title, Object rawItem, LockState lockState) {
             this.id = id;
             this.key = key;
             this.title = title;
             this.rawItem = rawItem;
-            this.locked = locked;
+            this.lockState = lockState;
         }
     }
 
@@ -114,19 +115,23 @@ public final class BulkChatDelete {
             if (id == null || id.isEmpty()) return;
             String title = readString(cls, sjd0, "b");
             String key = readString(cls, sjd0, "y");
-            boolean locked = readBoolean(cls, sjd0, "z");
+            LockState lockState = resolveLockState(sjd0);
             synchronized (OBSERVED_ITEMS) {
                 OBSERVED_ITEMS.put(id, new ChatItem(
                         id,
                         key != null ? key : id,
                         (title != null && !title.isEmpty()) ? title : id,
                         sjd0,
-                        locked
+                        lockState
                 ));
             }
         } catch (Throwable t) {
             logError("BulkChatDelete observeSidebarItem", t);
         }
+    }
+
+    private static LockState resolveLockState(Object sjd0) {
+        return sjd0 == null ? LockState.UNKNOWN : LockState.UNLOCKED;
     }
 
     /** Called inside {@code kjd0.invoke(LazyListScope)} to add "Select" to the conversation menu. */
@@ -192,13 +197,13 @@ public final class BulkChatDelete {
         Set<String> selectedIds = new LinkedHashSet<>();
         if (presetSelection != null) {
             for (ChatItem item : items) {
-                if (!item.locked && presetSelection.contains(item.id)) {
+                if (item.lockState == LockState.UNLOCKED && presetSelection.contains(item.id)) {
                     selectedIds.add(item.id);
                 }
             }
         } else if (initialId != null) {
             for (ChatItem item : items) {
-                if ((initialId.equals(item.id) || initialId.equals(item.key)) && !item.locked) {
+                if ((initialId.equals(item.id) || initialId.equals(item.key)) && item.lockState == LockState.UNLOCKED) {
                     selectedIds.add(item.id);
                     break;
                 }
@@ -280,7 +285,7 @@ public final class BulkChatDelete {
             boolean anyUnlocked = false;
             boolean allUnlockedSelected = true;
             for (ChatItem it : items) {
-                if (!it.locked) {
+                if (it.lockState == LockState.UNLOCKED) {
                     anyUnlocked = true;
                     if (!selectedIds.contains(it.id)) {
                         allUnlockedSelected = false;
@@ -309,12 +314,12 @@ public final class BulkChatDelete {
             rowLp.bottomMargin = dp(activity, 6);
 
             CheckBox cb = new CheckBox(activity);
-            cb.setButtonTintList(ColorStateList.valueOf(item.locked ? theme.inkMuted : theme.accent));
-            cb.setEnabled(!item.locked);
+            cb.setButtonTintList(ColorStateList.valueOf(item.lockState != LockState.UNLOCKED ? theme.inkMuted : theme.accent));
+            cb.setEnabled(item.lockState == LockState.UNLOCKED);
             cb.setChecked(selectedIds.contains(item.id));
             cb.setTag(item);
             cb.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                if (item.locked) {
+                if (item.lockState != LockState.UNLOCKED) {
                     buttonView.setChecked(false);
                     return;
                 }
@@ -325,8 +330,8 @@ public final class BulkChatDelete {
             checkBoxes.add(cb);
 
             TextView label = new TextView(activity);
-            label.setText(item.locked ? item.title + " (" + I18n.tr("Locked") + ")" : item.title);
-            label.setTextColor(item.locked ? theme.inkMuted : theme.ink);
+            label.setText(item.lockState == LockState.LOCKED ? item.title + " (" + I18n.tr("Locked") + ")" : (item.lockState == LockState.UNKNOWN ? item.title + " (" + I18n.tr("State unavailable") + ")" : item.title));
+            label.setTextColor(item.lockState != LockState.UNLOCKED ? theme.inkMuted : theme.ink);
             label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             label.setMaxLines(2);
             LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -335,7 +340,7 @@ public final class BulkChatDelete {
             row.addView(cb);
             row.addView(label, lblLp);
             row.setOnClickListener(v -> {
-                if (!item.locked) cb.setChecked(!cb.isChecked());
+                if (item.lockState == LockState.UNLOCKED) cb.setChecked(!cb.isChecked());
             });
             listLayout.addView(row, rowLp);
         }
@@ -345,7 +350,7 @@ public final class BulkChatDelete {
         selectAllBtn.setOnClickListener(v -> {
             boolean allSelected = true;
             for (ChatItem it : items) {
-                if (!it.locked && !selectedIds.contains(it.id)) {
+                if (it.lockState == LockState.UNLOCKED && !selectedIds.contains(it.id)) {
                     allSelected = false;
                     break;
                 }
@@ -354,7 +359,7 @@ public final class BulkChatDelete {
                 selectedIds.clear();
             } else {
                 for (ChatItem it : items) {
-                    if (!it.locked) selectedIds.add(it.id);
+                    if (it.lockState == LockState.UNLOCKED) selectedIds.add(it.id);
                 }
             }
             for (CheckBox cb : checkBoxes) {
@@ -466,7 +471,7 @@ public final class BulkChatDelete {
                         break;
                     }
                     ChatItem item = targets.get(i);
-                    if (readBoolean(item.rawItem.getClass(), item.rawItem, "z")) {
+                    if (resolveLockState(item.rawItem) != LockState.UNLOCKED) {
                         failed.add(item);
                         continue;
                     }
@@ -638,7 +643,7 @@ public final class BulkChatDelete {
     private static List<ChatItem> collectTargets(List<ChatItem> items, Set<String> selectedIds) {
         List<ChatItem> out = new ArrayList<>();
         for (ChatItem item : items) {
-            if (!item.locked && selectedIds.contains(item.id)) {
+            if (item.lockState == LockState.UNLOCKED && selectedIds.contains(item.id)) {
                 out.add(item);
             }
         }

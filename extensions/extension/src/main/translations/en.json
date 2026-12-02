@@ -338,5 +338,6 @@
   "Archiving %1$d of %2$d": "Archiving %1$d of %2$d",
   "Completed: %1$d processed.": "Completed: %1$d processed.",
   "Completed: %1$d processed, %2$d failed.": "Completed: %1$d processed, %2$d failed.",
-  "A batch operation is already running.": "A batch operation is already running."
+  "A batch operation is already running.": "A batch operation is already running.",
+  "State unavailable": "State unavailable"
 }
