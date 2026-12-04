@@ -1010,7 +1010,7 @@ public class SettingsActivity extends Activity {
         pill.setBackground(shape);
         top.addView(pill);
         card.addView(top);
-        String line = PatchBlurbs.of(status.name);
+        String line = tr(PatchBlurbs.of(status.name));
         if (status.switches > 1) {
             line = f("%1$s of %2$s switches on.", status.on, status.switches) + (line.isEmpty() ? "" : " " + line);
         }
@@ -2079,9 +2079,9 @@ public class SettingsActivity extends Activity {
         return (int) (value * getResources().getDisplayMetrics().density);
     }
 
-    /** LinkedIn's screen is translated; the other apps are English only. */
+    /** Translate the shared Loki Patches screen in every supported host app. */
     private String tr(String text) {
-        return linkedIn ? I18n.tr(text) : text;
+        return I18n.tr(text);
     }
 
     private String f(String template, Object... values) {
